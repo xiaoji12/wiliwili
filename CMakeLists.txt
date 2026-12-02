@@ -84,7 +84,7 @@ add_definitions(-DFONS_HASH_LUT_SIZE=4096)
 project(wiliwili)
 set(VERSION_MAJOR "1")
 set(VERSION_MINOR "6")
-set(VERSION_REVISION "3")
+set(VERSION_REVISION "5")
 if (NOT VERSION_BUILD)
     set(VERSION_BUILD "0")
 endif ()
@@ -208,6 +208,7 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
         UNITY_BUILD ${BRLS_UNITY_BUILD}
 )
 set_source_files_properties(
+        wiliwili/source/main.cpp
         wiliwili/source/utils/config_helper.cpp
         wiliwili/source/view/mpv_core.cpp
         wiliwili/source/activity/setting_activity.cpp

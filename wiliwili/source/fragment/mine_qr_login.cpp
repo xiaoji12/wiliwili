@@ -65,13 +65,20 @@ void MineQrLogin::getLoginUrl() {
     ASYNC_RETAIN
     BILI::get_login_url_v2(
         [ASYNC_TOKEN](const std::string& url, const std::string& key) {
-            ASYNC_RELEASE
-            this->oauthKey  = key;
-            this->login_url = url;
-            this->onLoginUrlChange(url);
-            this->checkLogin();
+            brls::sync([ASYNC_TOKEN, url, key]() {
+                ASYNC_RELEASE
+                this->oauthKey  = key;
+                this->login_url = url;
+                this->onLoginUrlChange(url);
+                this->checkLogin();
+            });
         },
-        [this](BILI_ERR) { this->onError(); });
+        [ASYNC_TOKEN](BILI_ERR) {
+            brls::sync([ASYNC_TOKEN]() {
+                ASYNC_RELEASE
+                this->onError();
+            });
+        });
 }
 
 void MineQrLogin::checkLogin() {
@@ -84,41 +91,43 @@ void MineQrLogin::checkLogin() {
     bilibili::BilibiliClient::get_login_info_v2(
         this->oauthKey, "wiliwili - " + APPVersion::instance().getPlatform(), ProgramConfig::instance().getDeviceID(),
         [ASYNC_TOKEN](bilibili::LoginInfo info) {
-            this->loginCb.fire(info);
             brls::Logger::debug("return code:{}", (int)info);
-            ASYNC_RELEASE
-            switch (info) {
-                case bilibili::LoginInfo::OAUTH_KEY_TIMEOUT:
-                case bilibili::LoginInfo::OAUTH_KEY_ERROR:
-                    this->onLoginError();
-                    this->onLoginStateChange("wiliwili/mine/login/qr_not_available"_i18n);
-                    break;
-                case bilibili::LoginInfo::NEED_CONFIRM:
-                    this->onLoginStateChange("wiliwili/mine/login/need_confirm"_i18n);
-                    {
-                        ASYNC_RETAIN
-                        brls::Threading::delay(1000, [ASYNC_TOKEN]() {
-                            ASYNC_RELEASE
-                            this->checkLogin();
-                        });
-                    }
-                    break;
-                case bilibili::LoginInfo::NEED_SCAN:
-                    this->onLoginStateChange("wiliwili/mine/login/need_scan"_i18n);
-                    {
-                        ASYNC_RETAIN
-                        brls::Threading::delay(3000, [ASYNC_TOKEN]() {
-                            ASYNC_RELEASE
-                            this->checkLogin();
-                        });
-                    }
-                    break;
-                case bilibili::LoginInfo::SUCCESS:
-                    this->onLoginSuccess();
-                    break;
-                default:
-                    brls::Logger::error("return unknown code:{}", (int)info);
-                    break;
-            }
+            brls::sync([ASYNC_TOKEN, info]() {
+                ASYNC_RELEASE
+                this->loginCb.fire(info);
+                switch (info) {
+                    case bilibili::LoginInfo::OAUTH_KEY_TIMEOUT:
+                    case bilibili::LoginInfo::OAUTH_KEY_ERROR:
+                        this->onLoginError();
+                        this->onLoginStateChange("wiliwili/mine/login/qr_not_available"_i18n);
+                        break;
+                    case bilibili::LoginInfo::NEED_CONFIRM:
+                        this->onLoginStateChange("wiliwili/mine/login/need_confirm"_i18n);
+                        {
+                            ASYNC_RETAIN
+                            brls::Threading::delay(1000, [ASYNC_TOKEN]() {
+                                ASYNC_RELEASE
+                                this->checkLogin();
+                            });
+                        }
+                        break;
+                    case bilibili::LoginInfo::NEED_SCAN:
+                        this->onLoginStateChange("wiliwili/mine/login/need_scan"_i18n);
+                        {
+                            ASYNC_RETAIN
+                            brls::Threading::delay(3000, [ASYNC_TOKEN]() {
+                                ASYNC_RELEASE
+                                this->checkLogin();
+                            });
+                        }
+                        break;
+                    case bilibili::LoginInfo::SUCCESS:
+                        this->onLoginSuccess();
+                        break;
+                    default:
+                        brls::Logger::error("return unknown code:{}", (int)info);
+                        break;
+                }
+            });
         });
 }

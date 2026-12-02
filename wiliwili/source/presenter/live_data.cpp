@@ -16,32 +16,32 @@ void LiveDataRequest::requestData(int roomid) {
     BILI::get_live_room_play_info(
         roomid, defaultQuality,
         [ASYNC_TOKEN](const auto& result) {
-            liveRoomPlayInfo = result;
-            qualityDescriptionMap.clear();
-            for (auto& i : liveRoomPlayInfo.playurl_info.playurl.g_qn_desc) {
-                qualityDescriptionMap[i.qn] = i.desc;
-            }
-
-            // 选择第一个 protocol 的 第一个 format 的第一个 codec 作为播放源
-            // protocol: http_stream / http_hls
-            // format: flv / ts / fmp4
-            // codec: avc / hevc / av1
-            bilibili::LiveStream stream;
-            for (auto& i : liveRoomPlayInfo.playurl_info.playurl.stream) {
-                stream = i;
-                break;
-            }
-            bilibili::LiveStreamFormat format;
-            for (auto& i : stream.format) {
-                format = i;
-                break;
-            }
-            for (auto& i : format.codec) {
-                liveUrl = i;
-                break;
-            }
-            brls::sync([ASYNC_TOKEN]() {
+            brls::sync([ASYNC_TOKEN, result]() {
                 ASYNC_RELEASE
+                liveRoomPlayInfo = result;
+                qualityDescriptionMap.clear();
+                for (auto& i : liveRoomPlayInfo.playurl_info.playurl.g_qn_desc) {
+                    qualityDescriptionMap[i.qn] = i.desc;
+                }
+
+                // 选择第一个 protocol 的 第一个 format 的第一个 codec 作为播放源
+                // protocol: http_stream / http_hls
+                // format: flv / ts / fmp4
+                // codec: avc / hevc / av1
+                bilibili::LiveStream stream;
+                for (auto& i : liveRoomPlayInfo.playurl_info.playurl.stream) {
+                    stream = i;
+                    break;
+                }
+                bilibili::LiveStreamFormat format;
+                for (auto& i : stream.format) {
+                    format = i;
+                    break;
+                }
+                for (auto& i : format.codec) {
+                    liveUrl = i;
+                    break;
+                }
                 onLiveData(liveRoomPlayInfo);
             });
         },
@@ -71,7 +71,10 @@ void LiveDataRequest::requestPayLiveInfo(int roomid) {
         roomid,
         [ASYNC_TOKEN, roomid](const auto& payInfo) {
             brls::Logger::debug("get live pay info {}", payInfo.permission);
-            if (payInfo.permission != 0) return;
+            if (payInfo.permission != 0) {
+                brls::sync([ASYNC_TOKEN]() { ASYNC_RELEASE });
+                return;
+            }
             BILI::get_live_pay_link(
                 roomid,
                 [ASYNC_TOKEN, payInfo](const auto& payLink) {
@@ -90,8 +93,8 @@ void LiveDataRequest::requestPayLiveInfo(int roomid) {
                 });
         },
         [ASYNC_TOKEN](BILI_ERR) {
-            ASYNC_RELEASE
             brls::Logger::error("get live pay info: {}", error);
+            brls::sync([ASYNC_TOKEN]() { ASYNC_RELEASE });
         });
 }
 
@@ -106,8 +109,8 @@ void LiveDataRequest::requestLiveDanmakuToken(int roomid) {
             });
         },
         [ASYNC_TOKEN](BILI_ERR) {
-            ASYNC_RELEASE
             brls::Logger::error("get live danmaku info: {}", error);
+            brls::sync([ASYNC_TOKEN]() { ASYNC_RELEASE });
         });
 }
 
@@ -138,7 +141,7 @@ void LiveDataRequest::requestLiveAnchorInfo(int roomid) {
                     });
                 } else {
                     brls::Logger::error("get live anchor info: empty result");
-                    ASYNC_RELEASE
+                    brls::sync([ASYNC_TOKEN]() { ASYNC_RELEASE });
                 }
             },
             [ASYNC_TOKEN](BILI_ERR) {
@@ -186,11 +189,11 @@ void LiveDataRequest::requestLiveAnchorTitle(int roomid) {
                     });
                 } catch (const std::exception& e) {
                     brls::Logger::error("Failed to parse anchor title data: {}", e.what());
-                    ASYNC_RELEASE
+                    brls::sync([ASYNC_TOKEN]() { ASYNC_RELEASE });
                 }
             } else {
                 brls::Logger::error("Failed to get anchor title: HTTP {}", r.status_code);
-                ASYNC_RELEASE
+                brls::sync([ASYNC_TOKEN]() { ASYNC_RELEASE });
             }
         });
 }

@@ -189,14 +189,22 @@ public class HIDDeviceManager {
         */
 
         // Register for USB broadcasts and permission completions
-        IntentFilter filter = new IntentFilter();
-        filter.addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED);
-        filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
-        filter.addAction(HIDDeviceManager.ACTION_USB_PERMISSION);
-        mContext.registerReceiver(mUsbBroadcast, filter);
+        try {
+            IntentFilter filter = new IntentFilter();
+            filter.addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED);
+            filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
+            filter.addAction(HIDDeviceManager.ACTION_USB_PERMISSION);
+            if (Build.VERSION.SDK_INT >= 33 /* Android 13.0 (TIRAMISU) */) {
+                mContext.registerReceiver(mUsbBroadcast, filter, Context.RECEIVER_EXPORTED);
+            } else {
+                mContext.registerReceiver(mUsbBroadcast, filter);
+            }
 
-        for (UsbDevice usbDevice : mUsbManager.getDeviceList().values()) {
-            handleUsbDeviceAttached(usbDevice);
+            for (UsbDevice usbDevice : mUsbManager.getDeviceList().values()) {
+                handleUsbDeviceAttached(usbDevice);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to initialize USB HID: " + e.getMessage());
         }
     }
 
@@ -358,8 +366,12 @@ public class HIDDeviceManager {
     private void initializeBluetooth() {
         Log.d(TAG, "Initializing Bluetooth");
 
-        if (Build.VERSION.SDK_INT <= 30 /* Android 11.0 (R) */ &&
-            mContext.getPackageManager().checkPermission(android.Manifest.permission.BLUETOOTH, mContext.getPackageName()) != PackageManager.PERMISSION_GRANTED) {
+        if (Build.VERSION.SDK_INT >= 31 /* Android 12.0 (S) */) {
+            if (mContext.getPackageManager().checkPermission("android.permission.BLUETOOTH_CONNECT", mContext.getPackageName()) != PackageManager.PERMISSION_GRANTED) {
+                Log.d(TAG, "Couldn't initialize Bluetooth, missing android.permission.BLUETOOTH_CONNECT");
+                return;
+            }
+        } else if (mContext.getPackageManager().checkPermission(android.Manifest.permission.BLUETOOTH, mContext.getPackageName()) != PackageManager.PERMISSION_GRANTED) {
             Log.d(TAG, "Couldn't initialize Bluetooth, missing android.permission.BLUETOOTH");
             return;
         }
@@ -369,46 +381,54 @@ public class HIDDeviceManager {
             return;
         }
 
-        // Find bonded bluetooth controllers and create SteamControllers for them
-        mBluetoothManager = (BluetoothManager)mContext.getSystemService(Context.BLUETOOTH_SERVICE);
-        if (mBluetoothManager == null) {
-            // This device doesn't support Bluetooth.
-            return;
-        }
-
-        BluetoothAdapter btAdapter = mBluetoothManager.getAdapter();
-        if (btAdapter == null) {
-            // This device has Bluetooth support in the codebase, but has no available adapters.
-            return;
-        }
-
-        // Get our bonded devices.
-        for (BluetoothDevice device : btAdapter.getBondedDevices()) {
-
-            Log.d(TAG, "Bluetooth device available: " + device);
-            if (isSteamController(device)) {
-                connectBluetoothDevice(device);
+        try {
+            // Find bonded bluetooth controllers and create SteamControllers for them
+            mBluetoothManager = (BluetoothManager)mContext.getSystemService(Context.BLUETOOTH_SERVICE);
+            if (mBluetoothManager == null) {
+                // This device doesn't support Bluetooth.
+                return;
             }
 
-        }
+            BluetoothAdapter btAdapter = mBluetoothManager.getAdapter();
+            if (btAdapter == null) {
+                // This device has Bluetooth support in the codebase, but has no available adapters.
+                return;
+            }
 
-        // NOTE: These don't work on Chromebooks, to my undying dismay.
-        IntentFilter filter = new IntentFilter();
-        filter.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
-        filter.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
-        mContext.registerReceiver(mBluetoothBroadcast, filter);
+            // Get our bonded devices.
+            for (BluetoothDevice device : btAdapter.getBondedDevices()) {
 
-        if (mIsChromebook) {
-            mHandler = new Handler(Looper.getMainLooper());
-            mLastBluetoothDevices = new ArrayList<BluetoothDevice>();
+                Log.d(TAG, "Bluetooth device available: " + device);
+                if (isSteamController(device)) {
+                    connectBluetoothDevice(device);
+                }
 
-            // final HIDDeviceManager finalThis = this;
-            // mHandler.postDelayed(new Runnable() {
-            //     @Override
-            //     public void run() {
-            //         finalThis.chromebookConnectionHandler();
-            //     }
-            // }, 5000);
+            }
+
+            // NOTE: These don't work on Chromebooks, to my undying dismay.
+            IntentFilter filter = new IntentFilter();
+            filter.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
+            filter.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
+            if (Build.VERSION.SDK_INT >= 33 /* Android 13.0 (TIRAMISU) */) {
+                mContext.registerReceiver(mBluetoothBroadcast, filter, Context.RECEIVER_EXPORTED);
+            } else {
+                mContext.registerReceiver(mBluetoothBroadcast, filter);
+            }
+
+            if (mIsChromebook) {
+                mHandler = new Handler(Looper.getMainLooper());
+                mLastBluetoothDevices = new ArrayList<BluetoothDevice>();
+
+                // final HIDDeviceManager finalThis = this;
+                // mHandler.postDelayed(new Runnable() {
+                //     @Override
+                //     public void run() {
+                //         finalThis.chromebookConnectionHandler();
+                //     }
+                // }, 5000);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to initialize Bluetooth HID: " + e.getMessage());
         }
     }
 
@@ -583,7 +603,9 @@ public class HIDDeviceManager {
                 } else {
                     flags = 0;
                 }
-                mUsbManager.requestPermission(usbDevice, PendingIntent.getBroadcast(mContext, 0, new Intent(HIDDeviceManager.ACTION_USB_PERMISSION), flags));
+                Intent intent = new Intent(HIDDeviceManager.ACTION_USB_PERMISSION);
+                intent.setPackage(mContext.getPackageName());
+                mUsbManager.requestPermission(usbDevice, PendingIntent.getBroadcast(mContext, 0, intent, flags));
             } catch (Exception e) {
                 Log.v(TAG, "Couldn't request permission for USB device " + usbDevice);
                 HIDDeviceOpenResult(deviceID, false);

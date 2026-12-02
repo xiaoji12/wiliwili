@@ -122,6 +122,26 @@ public:
     /// 修改后立即可用于后续的加载 / 提交通道，无需重启。
     inline static std::string SERVER = "https://bsbsb.top";
 
+    static std::string getServer() {
+        std::lock_guard<std::mutex> lock(configMtx);
+        return SERVER;
+    }
+
+    static void setServer(const std::string& server) {
+        std::lock_guard<std::mutex> lock(configMtx);
+        SERVER = server;
+    }
+
+    static std::vector<std::string> getCategories() {
+        std::lock_guard<std::mutex> lock(configMtx);
+        return CATEGORIES;
+    }
+
+    static void setCategories(std::vector<std::string> categories) {
+        std::lock_guard<std::mutex> lock(configMtx);
+        CATEGORIES = std::move(categories);
+    }
+
     /**
      * 测量所有候选服务端的响应延迟（异步）。
      * 每个服务端并行发起一次轻量 GET，用完成耗时作为“测速”结果。
@@ -160,6 +180,7 @@ private:
     static std::string randomId(size_t length);
 
     std::mutex mtx;
+    inline static std::mutex configMtx;
 
     /// 当前正在播放的视频 ID
     std::string currentBvid;

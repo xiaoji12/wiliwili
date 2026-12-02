@@ -6,6 +6,11 @@
 
 #include <nlohmann/json.hpp>
 #include <cpr/cpr.h>
+#include <mutex>
+#ifdef __ANDROID__
+#include <unistd.h>
+#include <SDL2/SDL_system.h>
+#endif
 
 #include "bilibili/util/md5.hpp"
 #include "bilibili/util/json.hpp"
@@ -29,36 +34,50 @@ using ErrorCallback = std::function<void(const std::string&, int code)>;
 
 class CurlSharedObject {
 public:
-    CurlSharedObject() {
-        share = curl_share_init();
-        curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
-        // TODO: 下列两个选线不支持多线程，需要实现自定义线程池，每个线程共享一个 curl share 对象
-        // curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
-        // curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_CONNECT);
-        curl_share_setopt(share, CURLSHOPT_LOCKFUNC, lock_callback);
-        curl_share_setopt(share, CURLSHOPT_UNLOCKFUNC, unlock_callback);
-        curl_share_setopt(share, CURLSHOPT_USERDATA, lock_array);
-    }
+    CurlSharedObject() = default;
     ~CurlSharedObject() {
-        curl_share_cleanup(share);
+        cleanup();
     }
 
     static void lock_callback(CURL *handle, curl_lock_data data, curl_lock_access access, void *userptr) {
+        if (data < 0 || data >= CURL_LOCK_DATA_LAST) return;
         auto *lock_array = (std::recursive_mutex *)userptr;
         lock_array[data].lock();
     }
 
     static void unlock_callback(CURL *handle, curl_lock_data data, void *userptr) {
+        if (data < 0 || data >= CURL_LOCK_DATA_LAST) return;
         auto *lock_array = (std::recursive_mutex *)userptr;
         lock_array[data].unlock();
     }
 
     CURLSH* getShare() {
+        std::lock_guard<std::mutex> guard(init_mutex);
+        if (!share && !cleaned_up) {
+            share = curl_share_init();
+            if (share) {
+                curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
+                curl_share_setopt(share, CURLSHOPT_LOCKFUNC, lock_callback);
+                curl_share_setopt(share, CURLSHOPT_UNLOCKFUNC, unlock_callback);
+                curl_share_setopt(share, CURLSHOPT_USERDATA, lock_array);
+            }
+        }
         return share;
     }
 
+    void cleanup() {
+        std::lock_guard<std::mutex> guard(init_mutex);
+        cleaned_up = true;
+        if (share) {
+            curl_share_cleanup(share);
+            share = nullptr;
+        }
+    }
+
 private:
-    CURLSH* share;
+    CURLSH* share = nullptr;
+    bool cleaned_up = false;
+    std::mutex init_mutex;
     std::recursive_mutex lock_array[CURL_LOCK_DATA_LAST];
 };
 
@@ -78,13 +97,40 @@ public:
     static inline std::string PROTOCOL = "https:";
     static inline CurlSharedObject CURL_SHARE;
 
+    static void configureTls(CURL* curl) {
+#ifdef __ANDROID__
+        if (!curl) return;
+        static const std::string caInfoPath = []() -> std::string {
+            const char* internalPath = SDL_AndroidGetInternalStoragePath();
+            if (internalPath && *internalPath) {
+                std::string pem = std::string(internalPath) + "/cacert.pem";
+                if (access(pem.c_str(), R_OK) == 0) {
+                    return pem;
+                }
+            }
+            return "";
+        }();
+        if (!caInfoPath.empty()) {
+            curl_easy_setopt(curl, CURLOPT_CAINFO, caInfoPath.c_str());
+            curl_easy_setopt(curl, CURLOPT_CAPATH, nullptr);
+        } else if (access("/apex/com.android.conscrypt/cacerts", R_OK | X_OK) == 0) {
+            curl_easy_setopt(curl, CURLOPT_CAPATH, "/apex/com.android.conscrypt/cacerts");
+        }
+#else
+        (void)curl;
+#endif
+    }
+
     static std::string getEncodedCookie(const cpr::Cookies& cookies);
 
     static std::shared_ptr<cpr::Session> createSession() {
         auto session = std::make_shared<cpr::Session>();
         CURL* curl = session->GetCurlHolder()->handle;
-        curl_easy_setopt(curl, CURLOPT_SHARE, HTTP::CURL_SHARE.getShare());
+        if (CURLSH* sh = HTTP::CURL_SHARE.getShare()) {
+            curl_easy_setopt(curl, CURLOPT_SHARE, sh);
+        }
         curl_easy_setopt(curl, CURLOPT_DNS_CACHE_TIMEOUT, HTTP::DNS_CACHE_TIMEOUT);
+        configureTls(curl);
         session->SetTimeout(cpr::Timeout{bilibili::HTTP::TIMEOUT});
         session->SetConnectTimeout(cpr::ConnectTimeout{bilibili::HTTP::CONNECTION_TIMEOUT});
         session->SetHeader(bilibili::HTTP::HEADERS);

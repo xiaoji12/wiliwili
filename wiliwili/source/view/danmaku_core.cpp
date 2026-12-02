@@ -7,6 +7,7 @@
 #include <borealis/core/thread.hpp>
 
 #include <pystring.h>
+#include <atomic>
 #include <cstdlib>
 #include <utility>
 #include <lunasvg.h>
@@ -795,16 +796,24 @@ void DanmakuCore::draw(NVGcontext *vg, float x, float y, float width, float heig
 
 void WebMask::parseHeader1(const std::string &text) {
     // 检查头部
+    if (text.size() < 16) {
+        version = check = length = 0;
+        return;
+    }
     std::memcpy(&version, text.data() + 4, sizeof(int32_t));
     std::memcpy(&check, text.data() + 8, sizeof(int32_t));
     std::memcpy(&length, text.data() + 12, sizeof(int32_t));
     version = ntohl(version);
     check   = ntohl(check);
     length  = ntohl(length);
+    if (length < 0 || length > 100000) {
+        length = 0;
+    }
 }
 
 void WebMask::parseHeader2(const std::string &text) {
     // 获取所有分片信息
+    if (length <= 0 || text.size() < static_cast<size_t>(length) * 16) return;
     std::vector<MaskSlice> sliceList;
 
     sliceList.reserve(length);
@@ -822,14 +831,19 @@ void WebMask::parseHeader2(const std::string &text) {
 
     // 同步数据
     brls::sync([this, sliceList]() {
-        if (this->sliceData.empty())
+        if (this->sliceData.empty()) {
             this->sliceData = sliceList;
-        else
+            ++this->generation;
+        } else {
             brls::Logger::error("sliceData is not empty");
+        }
     });
 }
 
-void WebMask::clear() { this->sliceData.clear(); }
+void WebMask::clear() {
+    this->sliceData.clear();
+    ++this->generation;
+}
 
 const MaskSlice &WebMask::getSlice(size_t index) {
     auto &slice = sliceData[index];
@@ -841,9 +855,9 @@ const MaskSlice &WebMask::getSlice(size_t index) {
         }
     }
 
-    static bool requesting{false};
-    if (requesting) return slice;
-    requesting = true;
+    static std::atomic<bool> requesting{false};
+    bool expected = false;
+    if (!requesting.compare_exchange_strong(expected, true)) return slice;
 
     // 生成预取数据长度，一次最多取十个片段: 100s
     size_t requestStart = index;
@@ -851,13 +865,18 @@ const MaskSlice &WebMask::getSlice(size_t index) {
     for (; requestEnd < index + MAX_PREFETCH_MASK && requestEnd < sliceData.size(); requestEnd++) {
         if (sliceData[requestEnd].isLoaded()) break;
     }
+    if (requestEnd <= requestStart) {
+        requesting.store(false);
+        return slice;
+    }
     brls::Logger::debug("预取 web mask 数据片段: [{}, {})", index, requestEnd);
 
     // 请求数据
     auto slices = this->sliceData;
+    uint64_t gen = this->generation;
     BILI::get_webmask(
         url, sliceData[index].offsetStart, sliceData[requestEnd - 1].offsetEnd,
-        [this, slices, requestStart, requestEnd](const std::string &text) {
+        [this, slices, requestStart, requestEnd, gen](const std::string &text) {
             brls::Logger::debug("获取片段结束: {}", text.size());
             uint64_t offset = slices[requestStart].offsetStart;
             std::vector<MaskSlice> sliceList;
@@ -868,8 +887,15 @@ const MaskSlice &WebMask::getSlice(size_t index) {
                 std::string data;
                 try {
                     if (slice.offsetEnd == SIZE_T_MAX) slice.offsetEnd = text.size() + offset;
-                    data = wiliwili::decompressGzipData(
-                        text.substr(slice.offsetStart - offset, slice.offsetEnd - slice.offsetStart));
+                    if (slice.offsetStart < offset || slice.offsetEnd < slice.offsetStart ||
+                        slice.offsetStart - offset > text.size()) {
+                        sliceList.emplace_back(slice);
+                        continue;
+                    }
+                    size_t relStart = static_cast<size_t>(slice.offsetStart - offset);
+                    size_t relLen   = std::min<size_t>(static_cast<size_t>(slice.offsetEnd - slice.offsetStart),
+                                                       text.size() - relStart);
+                    data = wiliwili::decompressGzipData(text.substr(relStart, relLen));
                 } catch (const std::runtime_error &e) {
                     brls::Logger::error("web mask decompress error: {}", e.what());
                 } catch (const std::exception &e) {
@@ -879,17 +905,19 @@ const MaskSlice &WebMask::getSlice(size_t index) {
                 // 获取svg数据
                 size_t sliceOffset = 0;
                 uint32_t sliceLength, sliceTime;
-                while (sliceOffset < data.size()) {
-                    std::memcpy(&sliceLength, data.data() + sliceOffset, sizeof(int32_t));
-                    std::memcpy(&sliceTime, data.data() + sliceOffset + 8, sizeof(int32_t));
+                while (sliceOffset + 12 <= data.size()) {
+                    std::memcpy(&sliceLength, data.data() + sliceOffset, sizeof(uint32_t));
+                    std::memcpy(&sliceTime, data.data() + sliceOffset + 8, sizeof(uint32_t));
                     sliceLength = ntohl(sliceLength);
                     sliceTime   = ntohl(sliceTime);
                     sliceOffset += 12;
-                    auto base64 =
-                        pystring::replace(pystring::split(data.substr(sliceOffset, sliceLength), ",", 1)[1], "\n", "");
+                    if (sliceOffset + sliceLength > data.size()) break;
+                    auto parts = pystring::split(data.substr(sliceOffset, sliceLength), ",", 1);
+                    sliceOffset += sliceLength;
+                    if (parts.size() < 2) continue;
+                    auto base64 = pystring::replace(parts[1], "\n", "");
                     std::string svg;
                     wiliwili::base64Decode(base64, svg);
-                    sliceOffset += sliceLength;
 
                     slice.svgData.emplace_back(svg, sliceTime);
                 }
@@ -898,18 +926,19 @@ const MaskSlice &WebMask::getSlice(size_t index) {
             }
 
             // 同步数据
-            brls::sync([this, requestStart, sliceList]() {
-                if (!sliceData.empty()) {
+            brls::sync([this, requestStart, sliceList, gen]() {
+                if (this->generation == gen && !sliceData.empty() &&
+                    requestStart + sliceList.size() <= sliceData.size()) {
                     std::copy(sliceList.begin(), sliceList.end(), sliceData.begin() + requestStart);
                 } else {
-                    brls::Logger::warning("sliceData is empty, skip mask data update");
+                    brls::Logger::warning("sliceData changed or empty, skip mask data update");
                 }
-                requesting = false;
+                requesting.store(false);
             });
         },
         [](BILI_ERR) {
             brls::Logger::error("get web mask slice: {}", error);
-            requesting = false;
+            requesting.store(false);
         });
     return slice;
 }

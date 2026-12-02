@@ -29,11 +29,11 @@
 #include "view/mpv_core.hpp"
 #include "view/video_view.hpp"
 
-#if defined(__APPLE__) || defined(__linux__) || defined(_WIN32)
+#if defined(__APPLE__) || (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
 #include "borealis/platforms/desktop/desktop_platform.hpp"
 #endif
 
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
 #include "borealis/platforms/desktop/steam_deck.hpp"
 #endif
 
@@ -193,10 +193,10 @@ void SettingActivity::onContentAvailable() {
         return true;
     });
 
-#if defined(__SWITCH__) || defined(__PSV__) || defined(PS4)
+#if defined(__SWITCH__) || defined(__PSV__) || defined(PS4) || defined(__ANDROID__)
     btnOpenConfig->title->setText("wiliwili/setting/tools/others/config_dir"_i18n);
 #endif
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
     if (brls::isSteamDeck()) {
         btnOpenConfig->title->setText("wiliwili/setting/tools/others/config_dir"_i18n);
     }
@@ -204,7 +204,7 @@ void SettingActivity::onContentAvailable() {
     btnOpenConfig->registerClickAction([](...) -> bool {
         auto configPath = ProgramConfig::instance().getConfigDir();
         brls::Application::notify("wiliwili/setting/tools/others/config_dir"_i18n + ": " + configPath);
-#if !defined(__SWITCH__) && !defined(__PSV__) && !defined(PS4)
+#if !defined(__SWITCH__) && !defined(__PSV__) && !defined(PS4) && !defined(__ANDROID__)
 #ifdef __linux__
         if (!brls::isSteamDeck())
 #endif
@@ -595,7 +595,7 @@ void SettingActivity::onContentAvailable() {
 
             // 立即生效，无需重启
             if (presets[data].empty()) {
-                wiliwili::SponsorBlock::CATEGORIES = {"sponsor", "intro", "outro"};
+                wiliwili::SponsorBlock::setCategories({"sponsor", "intro", "outro"});
             } else {
                 std::vector<std::string> list;
                 pystring::split(presets[data], list, ",");
@@ -603,7 +603,7 @@ void SettingActivity::onContentAvailable() {
                 for (const auto& item : list) {
                     if (!item.empty()) valid.emplace_back(item);
                 }
-                if (!valid.empty()) wiliwili::SponsorBlock::CATEGORIES = std::move(valid);
+                if (!valid.empty()) wiliwili::SponsorBlock::setCategories(std::move(valid));
             }
             return true;
         });
@@ -616,7 +616,7 @@ void SettingActivity::onContentAvailable() {
             conf.getStringOptionIndex(SettingItem::PLAYER_SPONSOR_SERVER), [servers](int data) {
                 if (data < 0 || data >= static_cast<int>(servers.size())) return false;
                 ProgramConfig::instance().setSettingItem(SettingItem::PLAYER_SPONSOR_SERVER, servers[data]);
-                wiliwili::SponsorBlock::SERVER = servers[data];
+                wiliwili::SponsorBlock::setServer(servers[data]);
                 return true;
             });
     }

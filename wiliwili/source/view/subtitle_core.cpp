@@ -112,8 +112,8 @@ void SubtitleCore::selectSubtitle(size_t index) {
                 });
             },
             [ASYNC_TOKEN](BILI_ERR) {
-                ASYNC_RELEASE
                 brls::Logger::error("请求字幕失败: {}", error);
+                brls::sync([ASYNC_TOKEN]() { ASYNC_RELEASE });
             });
 
     } else {

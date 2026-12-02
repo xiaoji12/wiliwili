@@ -43,7 +43,8 @@ public:
 class WebMask {
 public:
     std::string url;
-    int32_t version, check, length;
+    int32_t version = 0, check = 0, length = 0;
+    uint64_t generation = 0;
     std::vector<MaskSlice> sliceData;
 
     const MaskSlice &getSlice(size_t index);

@@ -47,12 +47,16 @@
 #define MPV_USE_VAO
 #endif
 struct GLShader {
-    GLuint prog;
-    GLuint vbo;
-    GLuint ebo;
+    GLuint prog{};
+    GLuint vbo{};
+    GLuint ebo{};
 #ifdef MPV_USE_VAO
-    GLuint vao;
+    GLuint vao{};
+#else
+    GLint aPos{-1};
+    GLint aTexCoord{-1};
 #endif
+    GLint alphaID{-1};
 };
 #endif
 #endif

@@ -4,6 +4,9 @@
 
 #ifdef IOS
 #include <CoreFoundation/CoreFoundation.h>
+#elif defined(__ANDROID__)
+#include <unistd.h>
+#include <SDL2/SDL_system.h>
 #elif defined(__APPLE__) || defined(__linux__) || defined(_WIN32)
 #include <unistd.h>
 #include <borealis/platforms/desktop/desktop_platform.hpp>
@@ -20,6 +23,7 @@
 #include <cpr/filesystem.h>
 
 #include "bilibili.h"
+#include "bilibili/util/http.hpp"
 #include "utils/number_helper.hpp"
 #include "utils/thread_helper.hpp"
 #include "utils/image_helper.hpp"
@@ -526,7 +530,7 @@ void ProgramConfig::load() {
     }
 
     // 初始化自定义手柄按键映射
-#ifdef IOS
+#if defined(IOS) || defined(__ANDROID__)
 #elif defined(__APPLE__) || defined(__linux__) || defined(_WIN32)
     brls::DesktopPlatform::GAMEPAD_DB = getConfigDir() + "/gamecontrollerdb.txt";
 #endif
@@ -652,7 +656,7 @@ void ProgramConfig::load() {
         const auto serverIndex = getStringOptionIndex(SettingItem::PLAYER_SPONSOR_SERVER);
         const auto& servers    = wiliwili::SponsorBlock::availableServers();
         if (serverIndex >= 0 && serverIndex < static_cast<int>(servers.size())) {
-            wiliwili::SponsorBlock::SERVER = servers[serverIndex];
+            wiliwili::SponsorBlock::setServer(servers[serverIndex]);
         }
     }
     // 是否在播放进度条上绘制分段颜色标记
@@ -668,7 +672,7 @@ void ProgramConfig::load() {
             for (const auto& item : list) {
                 if (!item.empty()) valid.emplace_back(item);
             }
-            if (!valid.empty()) wiliwili::SponsorBlock::CATEGORIES = std::move(valid);
+            if (!valid.empty()) wiliwili::SponsorBlock::setCategories(std::move(valid));
         }
     }
 
@@ -733,7 +737,7 @@ void ProgramConfig::load() {
         brls::Platform::APP_LOCALE_DEFAULT = brls::LOCALE_ZH_HANS;
 #endif
     }
-#ifdef IOS
+#if defined(IOS) || defined(__ANDROID__)
 #elif defined(__APPLE__) || defined(__linux__) || defined(_WIN32)
     // 初始化上一次窗口位置
     loadHomeWindowState();
@@ -832,7 +836,7 @@ void ProgramConfig::load() {
         MPVCore::VIDEO_VOLUME = getSettingItem(SettingItem::PLAYER_VOLUME, 100);
 
         // 设置窗口最小尺寸
-#ifdef IOS
+#if defined(IOS) || defined(__ANDROID__)
 #elif defined(__APPLE__) || defined(__linux__) || defined(_WIN32)
         int minWidth  = getIntOption(SettingItem::MINIMUM_WINDOW_WIDTH);
         int minHeight = getIntOption(SettingItem::MINIMUM_WINDOW_HEIGHT);
@@ -863,7 +867,7 @@ void ProgramConfig::load() {
         });
     });
 
-#ifdef IOS
+#if defined(IOS) || defined(__ANDROID__)
 #elif defined(__APPLE__) || defined(__linux__) || defined(_WIN32)
     // 窗口将要关闭时, 保存窗口状态配置
     brls::Application::getExitEvent()->subscribe([this]() { saveHomeWindowState(); });
@@ -943,7 +947,12 @@ void ProgramConfig::save() {
     const std::string path = this->getConfigDir() + "/wiliwili_config.json";
     // fs is defined in cpr/cpr.h
 #ifndef IOS
-    cpr::fs::create_directories(this->getConfigDir());
+    try {
+        cpr::fs::create_directories(this->getConfigDir());
+    } catch (const std::exception& e) {
+        brls::Logger::error("Cannot create config directory {}: {}", this->getConfigDir(), e.what());
+        return;
+    }
 #endif
     nlohmann::json content(*this);
     std::ofstream writeFile(path);
@@ -1163,10 +1172,18 @@ void ProgramConfig::init() {
 std::string ProgramConfig::getHomePath() {
 #if defined(__SWITCH__)
     return "/";
+#elif defined(__ANDROID__)
+    const char* internalPath = SDL_AndroidGetInternalStoragePath();
+    if (internalPath && *internalPath) return std::string(internalPath);
+    const char* externalPath = SDL_AndroidGetExternalStoragePath();
+    if (externalPath && *externalPath) return std::string(externalPath);
+    return ".";
 #elif defined(_WIN32)
-    return std::string(getenv("HOMEPATH"));
+    const char* home = getenv("HOMEPATH");
+    return home ? std::string(home) : ".";
 #else
-    return std::string(getenv("HOME"));
+    const char* home = getenv("HOME");
+    return home ? std::string(home) : ".";
 #endif
 }
 
@@ -1177,6 +1194,12 @@ std::string ProgramConfig::getConfigDir() {
     return "/data/wiliwili";
 #elif defined(__PSV__)
     return "ux0:/data/wiliwili";
+#elif defined(__ANDROID__)
+    const char* internalPath = SDL_AndroidGetInternalStoragePath();
+    if (internalPath && *internalPath) return std::string(internalPath) + "/wiliwili";
+    const char* externalPath = SDL_AndroidGetExternalStoragePath();
+    if (externalPath && *externalPath) return std::string(externalPath) + "/wiliwili";
+    return "./wiliwili";
 #elif defined(IOS)
     CFURLRef homeURL = CFCopyHomeDirectoryURL();
     if (homeURL != nullptr) {
@@ -1190,7 +1213,8 @@ std::string ProgramConfig::getConfigDir() {
 #else
 #ifdef _DEBUG
     char currentPathBuffer[PATH_MAX];
-    std::string currentPath = getcwd(currentPathBuffer, sizeof(currentPathBuffer));
+    const char* cwd         = getcwd(currentPathBuffer, sizeof(currentPathBuffer));
+    std::string currentPath = cwd ? std::string(cwd) : ".";
 #ifdef _WIN32
     return currentPath + "\\config\\wiliwili";
 #else
@@ -1198,13 +1222,17 @@ std::string ProgramConfig::getConfigDir() {
 #endif /* _WIN32 */
 #else
 #ifdef __APPLE__
-    return std::string(getenv("HOME")) + "/Library/Application Support/wiliwili";
+    const char* home = getenv("HOME");
+    return std::string(home ? home : ".") + "/Library/Application Support/wiliwili";
 #endif
 #ifdef __linux__
     std::string config = "";
     char* config_home  = getenv("XDG_CONFIG_HOME");
-    if (config_home) config = std::string(config_home);
-    if (config.empty()) config = std::string(getenv("HOME")) + "/.config";
+    if (config_home && *config_home) config = std::string(config_home);
+    if (config.empty()) {
+        const char* home = getenv("HOME");
+        config           = std::string(home ? home : ".") + "/.config";
+    }
     return config + "/wiliwili";
 #endif
 #ifdef _WIN32
@@ -1219,13 +1247,15 @@ std::string ProgramConfig::getConfigDir() {
 }
 
 void ProgramConfig::exit(char* argv[]) {
+    ImageHelper::stop();
     cpr::async::cleanup();
+    bilibili::HTTP::CURL_SHARE.cleanup();
     curl_global_cleanup();
 
 #ifdef _WIN32
     WSACleanup();
 #endif
-#ifdef IOS
+#if defined(IOS) || defined(__ANDROID__)
 #elif defined(PS4)
 #elif __PSV__
 #elif defined(__APPLE__) || defined(__linux__) || defined(_WIN32)

@@ -247,7 +247,9 @@ void PlayerActivity::setupWatchLaterButton() {
         const std::string okMsg =
             inList ? "wiliwili/player/watch_later/removed"_i18n : "wiliwili/player/watch_later/added"_i18n;
 
-        auto done = [this, okMsg](bool ok) {
+        ASYNC_RETAIN
+        auto done = [ASYNC_TOKEN, okMsg](bool ok) {
+            ASYNC_RELEASE
             if (!ok) {
                 brls::Application::notify("wiliwili/player/watch_later/failed"_i18n);
                 return;
@@ -266,7 +268,11 @@ void PlayerActivity::setupWatchLaterButton() {
 
     // 先用本地缓存渲染一次，再异步校正
     this->updateWatchLaterButton();
-    wiliwili::WatchLaterHelper::instance().refresh([this]() { this->updateWatchLaterButton(); });
+    ASYNC_RETAIN
+    wiliwili::WatchLaterHelper::instance().refresh([ASYNC_TOKEN]() {
+        ASYNC_RELEASE
+        this->updateWatchLaterButton();
+    });
 }
 
 void PlayerActivity::updateWatchLaterButton() {
@@ -338,7 +344,11 @@ void PlayerActivity::onVideoInfo(const bilibili::VideoDetailResult& result) {
     // 切换视频后重新校正「稍后再看」按钮状态
     if (wiliwili::WatchLaterHelper::SHOW_BUTTON) {
         this->updateWatchLaterButton();
-        wiliwili::WatchLaterHelper::instance().refresh([this]() { this->updateWatchLaterButton(); });
+        ASYNC_RETAIN
+        wiliwili::WatchLaterHelper::instance().refresh([ASYNC_TOKEN]() {
+            ASYNC_RELEASE
+            this->updateWatchLaterButton();
+        });
     }
 }
 

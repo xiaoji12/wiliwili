@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <cpr/cpr.h>
 #include <ctime>
 #include <random>
@@ -46,6 +47,8 @@ public:
     static void clear(brls::Image* view);
 
     static void setRequestThreads(size_t num);
+
+    static void stop();
 
     static std::string parseGifImageUrl(const std::string& url, const std::string& ext);
 
@@ -105,7 +108,7 @@ protected:
     void clean();
 
 private:
-    bool isCancel{};
+    std::atomic<bool> isCancel{false};
     brls::Image* imageView;
     std::string imageUrl;
     Pool::iterator currentIter;

@@ -105,7 +105,15 @@ public:
         this->Start();
     }
 
-    ~ImageThreadPool() override { this->Stop(); }
+    ~ImageThreadPool() override {
+        this->Stop();
+        this->share.cleanup();
+    }
+
+    void shutdown() {
+        this->Stop();
+        this->share.cleanup();
+    }
 
     CURLSH* getShare() {
         return share.getShare();
@@ -177,12 +185,12 @@ void ImageHelper::load(const std::string &url) {
     //todo: 可能会发生同时请求多个重复链接的情况，此种情况下最好合并为一个请求
 
     // 缓存网络图片
-    brls::Logger::verbose("request Image 1: {} {}", this->imageUrl, this->isCancel);
+    brls::Logger::verbose("request Image 1: {} {}", this->imageUrl, this->isCancel.load());
     ImageThreadPool::instance().Submit([this]() {
         brls::Logger::verbose("Submit view: {} {} {} {}", (size_t)this->imageView, (size_t)this, this->imageUrl,
-                              this->isCancel);
-        if (this->isCancel) {
-            this->clean();
+                              this->isCancel.load());
+        if (this->isCancel.load()) {
+            brls::sync([this]() { this->clean(); });
             return;
         }
         this->requestImage();
@@ -200,32 +208,35 @@ static inline void freeImageData(uint8_t* imageData, bool isWebp) {
 }
 
 void ImageHelper::requestImage() {
-    brls::Logger::verbose("request Image 2: {} {}", this->imageUrl, this->isCancel);
+    brls::Logger::verbose("request Image 2: {} {}", this->imageUrl, this->isCancel.load());
 
     // 请求图片
     cpr::Session session;
     CURL* curl = session.GetCurlHolder()->handle;
-    curl_easy_setopt(curl, CURLOPT_SHARE, ImageThreadPool::instance().getShare());
+    if (CURLSH* sh = ImageThreadPool::instance().getShare()) {
+        curl_easy_setopt(curl, CURLOPT_SHARE, sh);
+    }
     curl_easy_setopt(curl, CURLOPT_DNS_CACHE_TIMEOUT, bilibili::HTTP::DNS_CACHE_TIMEOUT);
+    bilibili::HTTP::configureTls(curl);
     session.SetTimeout(cpr::Timeout{bilibili::HTTP::TIMEOUT});
     session.SetConnectTimeout(cpr::ConnectTimeout{bilibili::HTTP::CONNECTION_TIMEOUT});
     session.SetVerifySsl(bilibili::HTTP::VERIFY);
     session.SetProxies(bilibili::HTTP::PROXIES);
     session.SetUrl(cpr::Url{this->imageUrl});
-    session.SetProgressCallback(cpr::ProgressCallback([this](...) -> bool { return !this->isCancel; }));
+    session.SetProgressCallback(cpr::ProgressCallback([this](...) -> bool { return !this->isCancel.load(); }));
     cpr::Response r = session.Get();
 
     // 图片请求失败或取消请求
-    if (r.status_code != 200 || r.downloaded_bytes == 0 || this->isCancel) {
-        brls::Logger::verbose("request undone: {} {} {} {}", r.status_code, r.downloaded_bytes, this->isCancel,
+    if (r.status_code != 200 || r.text.empty() || this->isCancel.load()) {
+        brls::Logger::verbose("request undone: {} {} {} {}", r.status_code, r.text.size(), this->isCancel.load(),
                               r.url.str());
 
-        this->clean();
+        brls::sync([this]() { this->clean(); });
         return;
     }
 
-    brls::Logger::verbose("load pic:{} size:{} bytes by{} to {} {}", r.url.str(), r.downloaded_bytes, (size_t)this,
-                          (size_t)this->imageView, this->imageView->describe());
+    brls::Logger::verbose("load pic:{} size:{} bytes by{} to {}", r.url.str(), r.text.size(), (size_t)this,
+                          (size_t)this->imageView);
 
     uint8_t* imageData = nullptr;
     int imageW = 0, imageH = 0;
@@ -233,13 +244,13 @@ void ImageHelper::requestImage() {
 
 #ifdef USE_WEBP
     if (imageUrl.size() > 5 && imageUrl.substr(imageUrl.size() - 5, 5) == ".webp") {
-        imageData = WebPDecodeRGBA((const uint8_t*)r.text.c_str(), (size_t)r.downloaded_bytes, &imageW, &imageH);
+        imageData = WebPDecodeRGBA((const uint8_t*)r.text.data(), r.text.size(), &imageW, &imageH);
         isWebp    = true;
     } else {
 #endif
         int n;
         imageData =
-            stbi_load_from_memory((unsigned char*)r.text.c_str(), (int)r.downloaded_bytes, &imageW, &imageH, &n, 4);
+            stbi_load_from_memory((const unsigned char*)r.text.data(), (int)r.text.size(), &imageW, &imageH, &n, 4);
 #ifdef USE_WEBP
     }
 #endif
@@ -257,28 +268,30 @@ void ImageHelper::requestImage() {
     }
 #endif
 
-    brls::sync([this, r, imageData, imageW, imageH, isWebp]() {
+    brls::sync([this, imageData, imageW, imageH, isWebp]() {
         // 再检查一遍缓存
         int tex = brls::TextureCache::instance().getCache(this->imageUrl);
         if (tex > 0) {
             brls::Logger::verbose("cache hit 2: {}", this->imageUrl);
-            this->imageView->innerSetImage(tex);
+            if (!this->isCancel.load() && this->imageView) {
+                this->imageView->innerSetImage(tex);
+            }
         } else {
             NVGcontext* vg = brls::Application::getNVGContext();
-            if (imageData) {
+            if (imageData && vg) {
 #ifdef BOREALIS_USE_GXM
                 bool dxt5 = this->imageFlag & NVG_IMAGE_DXT5;
                 tex = nvgCreateImageRGBA(vg, imageW, imageH, (dxt5 ? NVG_IMAGE_DXT5 : NVG_IMAGE_DXT1) | NVG_IMAGE_LPDDR, imageData);
 #else
                 tex = nvgCreateImageRGBA(vg, imageW, imageH, 0, imageData);
 #endif
-            } else {
+            } else if (!imageData) {
                 brls::Logger::error("Failed to load image: {}", this->imageUrl);
             }
 
             if (tex > 0) {
                 brls::TextureCache::instance().addCache(this->imageUrl, tex);
-                if (!this->isCancel) {
+                if (!this->isCancel.load() && this->imageView) {
                     brls::Logger::verbose("load image: {}", this->imageUrl);
                     this->imageView->innerSetImage(tex);
                 }
@@ -301,7 +314,9 @@ void ImageHelper::clean() {
     // 允许图片组件销毁
     if (this->imageView) this->imageView->ptrUnlock();
     // 移除请求，复用 ImageHelper (挪到队首)
-    requestPool.splice(requestPool.begin(), requestPool, this->currentIter);
+    if (this->currentIter != requestPool.end()) {
+        requestPool.splice(requestPool.begin(), requestPool, this->currentIter);
+    }
     this->imageView   = nullptr;
     this->currentIter = requestPool.end();
 }
@@ -333,6 +348,10 @@ void ImageHelper::setRequestThreads(size_t num) {
     REQUEST_THREADS                            = num;
     ImageThreadPool::instance().min_thread_num = 1;
     ImageThreadPool::instance().max_thread_num = num;
+}
+
+void ImageHelper::stop() {
+    ImageThreadPool::instance().shutdown();
 }
 
 void ImageHelper::setImageView(brls::Image* view) { this->imageView = view; }

@@ -104,7 +104,11 @@ void VideoSnapshotCore::loadTexture(size_t index) {
         }
         brls::sync([this, gen, imageData, imageW, imageH, index, url]() {
             NVGcontext* vg = brls::Application::getNVGContext();
-            int tex        = nvgCreateImageRGBA(vg, imageW, imageH, 0, imageData);
+            if (!vg) {
+                stbi_image_free(imageData);
+                return;
+            }
+            int tex = nvgCreateImageRGBA(vg, imageW, imageH, 0, imageData);
             stbi_image_free(imageData);
             if (gen != snapshotGeneration) {
                 brls::Logger::error("[Snapshot] gen mismatch: index={} url={} gen={} curGen={}, deleting tex={}", index, url, gen, snapshotGeneration, tex);
@@ -132,8 +136,9 @@ void VideoSnapshotCore::loadTexture(size_t index) {
 
 void VideoSnapshotCore::draw(NVGcontext* vg, float x, float y, float width, float height, float progress,
                              float snapShotWidth, float positionX, float positionY) {
-    if (!snapshotData.isValid()) return;
-    if (snapshotTextures.empty()) return;
+    if (!vg || !snapshotData.isValid()) return;
+    if (snapshotTextures.empty() || tilesPerSheet() <= 0) return;
+    if (snapshotData.img_x_size <= 0 || snapshotData.img_y_size <= 0 || snapshotData.img_x_len <= 0) return;
 
     int imageIdx       = findIndex(progress);
     size_t sheetIdx    = (size_t)(imageIdx / tilesPerSheet());

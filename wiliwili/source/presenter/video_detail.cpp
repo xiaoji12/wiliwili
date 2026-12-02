@@ -146,8 +146,8 @@ void VideoDetail::requestSeasonRecommend(uint64_t seasonID) {
             });
         },
         [ASYNC_TOKEN](BILI_ERR) {
-            ASYNC_RELEASE
             brls::Logger::error("{}", error);
+            brls::sync([ASYNC_TOKEN]() { ASYNC_RELEASE });
         });
 }
 
@@ -163,8 +163,8 @@ void VideoDetail::requestSeasonStatue(uint64_t seasonID) {
             });
         },
         [ASYNC_TOKEN](BILI_ERR) {
-            ASYNC_RELEASE
             brls::Logger::error("{}", error);
+            brls::sync([ASYNC_TOKEN]() { ASYNC_RELEASE });
         });
 }
 
@@ -411,8 +411,8 @@ void VideoDetail::requestUploadedVideos(uint64_t mid, int pn, int ps) {
             });
         },
         [ASYNC_TOKEN](BILI_ERR) {
-            ASYNC_RELEASE
             brls::Logger::error("{}", error);
+            brls::sync([ASYNC_TOKEN]() { ASYNC_RELEASE });
         });
 }
 
@@ -429,8 +429,8 @@ void VideoDetail::requestVideoOnline(const std::string& bvid, uint64_t cid) {
             });
         },
         [ASYNC_TOKEN](BILI_ERR) {
-            ASYNC_RELEASE
             brls::Logger::error("{}", error);
+            brls::sync([ASYNC_TOKEN]() { ASYNC_RELEASE });
         });
 }
 
@@ -447,8 +447,8 @@ void VideoDetail::requestVideoRelationInfo(const std::string& bvid) {
             });
         },
         [ASYNC_TOKEN](BILI_ERR) {
-            ASYNC_RELEASE
             brls::Logger::error("{}", error);
+            brls::sync([ASYNC_TOKEN]() { ASYNC_RELEASE });
         });
 }
 
@@ -468,8 +468,8 @@ void VideoDetail::requestVideoRelationInfo(uint64_t epid) {
             });
         },
         [ASYNC_TOKEN](BILI_ERR) {
-            ASYNC_RELEASE
             brls::Logger::error("{}", error);
+            brls::sync([ASYNC_TOKEN]() { ASYNC_RELEASE });
         });
 }
 
@@ -480,7 +480,6 @@ void VideoDetail::requestVideoDanmaku(uint64_t cid) {
     BILI::get_danmaku(
         cid,
         [ASYNC_TOKEN](const std::string& result) {
-            ASYNC_RELEASE
             brls::Logger::debug("DANMAKU: start decode");
 
             // Load XML
@@ -489,11 +488,13 @@ void VideoDetail::requestVideoDanmaku(uint64_t cid) {
 
             if (error != tinyxml2::XMLError::XML_SUCCESS) {
                 brls::Logger::error("Error decode danmaku xml[1]: {}", std::to_string(error));
+                brls::sync([ASYNC_TOKEN]() { ASYNC_RELEASE });
                 return;
             }
             tinyxml2::XMLElement* element = document.RootElement();
             if (!element) {
                 brls::Logger::error("Error decode danmaku xml[2]: no root element");
+                brls::sync([ASYNC_TOKEN]() { ASYNC_RELEASE });
                 return;
             }
 
@@ -509,13 +510,15 @@ void VideoDetail::requestVideoDanmaku(uint64_t cid) {
                 }
             }
 
-            brls::sync([items]() { DanmakuCore::instance().loadDanmakuData(items); });
-
             brls::Logger::debug("DANMAKU: decode done: {}", items.size());
+            brls::sync([ASYNC_TOKEN, items = std::move(items)]() {
+                ASYNC_RELEASE
+                DanmakuCore::instance().loadDanmakuData(items);
+            });
         },
         [ASYNC_TOKEN](BILI_ERR) {
-            ASYNC_RELEASE
             brls::Logger::error("{}", error);
+            brls::sync([ASYNC_TOKEN]() { ASYNC_RELEASE });
         });
 }
 
@@ -567,8 +570,8 @@ void VideoDetail::requestVideoPageDetail(const std::string& bvid, uint64_t cid, 
             });
         },
         [ASYNC_TOKEN](BILI_ERR) {
-            ASYNC_RELEASE
             brls::Logger::error("{}", error);
+            brls::sync([ASYNC_TOKEN]() { ASYNC_RELEASE });
         });
 }
 
@@ -613,8 +616,10 @@ void VideoDetail::beAgree(uint64_t aid) {
     BILI::be_agree(
         csrf, aid, like,
         [ASYNC_TOKEN, like]() {
-            ASYNC_RELEASE
-            videoRelation.like = like;
+            brls::sync([ASYNC_TOKEN, like]() {
+                ASYNC_RELEASE
+                videoRelation.like = like;
+            });
         },
         [ASYNC_TOKEN](BILI_ERR) {
             // 请求失败 恢复默认状态
@@ -645,9 +650,11 @@ void VideoDetail::addCoin(uint64_t aid, int num, bool like) {
     BILI::add_coin(
         csrf, aid, num, like,
         [ASYNC_TOKEN, num, like]() {
-            ASYNC_RELEASE
-            videoRelation.coin += num;
-            videoRelation.like |= like;
+            brls::sync([ASYNC_TOKEN, num, like]() {
+                ASYNC_RELEASE
+                videoRelation.coin += num;
+                videoRelation.like |= like;
+            });
         },
         [ASYNC_TOKEN](BILI_ERR) {
             // 请求失败 恢复默认状态
@@ -679,8 +686,10 @@ void VideoDetail::addResource(uint64_t aid, int type, bool isFavorite, std::stri
     BILI::add_resource(
         csrf, aid, type, add, del,
         [ASYNC_TOKEN, isFavorite]() {
-            ASYNC_RELEASE
-            videoRelation.favorite = isFavorite;
+            brls::sync([ASYNC_TOKEN, isFavorite]() {
+                ASYNC_RELEASE
+                videoRelation.favorite = isFavorite;
+            });
         },
         [ASYNC_TOKEN](BILI_ERR) {
             // 请求失败 恢复默认状态
@@ -705,9 +714,11 @@ void VideoDetail::requestHighlightProgress(uint64_t cid) {
             });
         },
         [ASYNC_TOKEN](BILI_ERR) {
-            ASYNC_RELEASE
             brls::Logger::error("HighlightProgress: {}", error);
-            this->onHighlightProgress(bilibili::VideoHighlightProgress{});
+            brls::sync([ASYNC_TOKEN]() {
+                ASYNC_RELEASE
+                this->onHighlightProgress(bilibili::VideoHighlightProgress{});
+            });
         });
 }
 
@@ -727,8 +738,8 @@ void VideoDetail::requestVideoSnapshot(const std::string& bvid, uint64_t cid) {
             });
         },
         [ASYNC_TOKEN](BILI_ERR) {
-            ASYNC_RELEASE
             brls::Logger::error("VideoSnapshot: {}", error);
+            brls::sync([ASYNC_TOKEN]() { ASYNC_RELEASE });
         });
 }
 
@@ -745,8 +756,10 @@ void VideoDetail::followUp(const std::string& mid, bool follow) {
     BILI::follow_up(
         csrf, mid, follow,
         [ASYNC_TOKEN, follow]() {
-            ASYNC_RELEASE
-            userDetailResult.following = follow;
+            brls::sync([ASYNC_TOKEN, follow]() {
+                ASYNC_RELEASE
+                userDetailResult.following = follow;
+            });
         },
         [ASYNC_TOKEN](BILI_ERR) {
             // 请求失败 恢复默认状态
@@ -771,8 +784,10 @@ void VideoDetail::followSeason(uint64_t season, bool follow) {
     BILI::follow_season(
         csrf, season, follow,
         [ASYNC_TOKEN, follow]() {
-            ASYNC_RELEASE
-            seasonStatus.follow = follow;
+            brls::sync([ASYNC_TOKEN, follow]() {
+                ASYNC_RELEASE
+                seasonStatus.follow = follow;
+            });
         },
         [ASYNC_TOKEN](BILI_ERR) {
             // 请求失败 恢复默认状态

@@ -204,25 +204,27 @@ static inline float aspectConverter(const std::string &value) {
 
 void MPVCore::on_update(void *self) {
     brls::sync([]() {
-        uint64_t flags = mpvRenderContextUpdate(MPVCore::instance().getContext());
+        auto &core = MPVCore::instance();
+        if (!core.getContext()) return;
+        uint64_t flags = mpvRenderContextUpdate(core.getContext());
 #if defined(MPV_NO_FB) || defined(BOREALIS_USE_DEKO3D) || defined(BOREALIS_USE_D3D11)
         // 直接绘制到屏幕上，需要屏幕每刷新一次绘制一次，在 MPVCore 的绘制函数内部处理
         (void)flags;
 #else
         // 绘制到 FBO、纹理、buffer...上，在主循环结尾进行绘制，MPVCore 的绘制函数内直接绘制对应的 FBO、纹理、buffer...
-        MPVCore::instance().redraw = flags & MPV_RENDER_UPDATE_FRAME;
-        if (MPVCore::instance().redraw) {
+        core.redraw = flags & MPV_RENDER_UPDATE_FRAME;
+        if (core.redraw && core.mpv_context) {
 #ifdef MPV_SW_RENDER
-            if (!MPVCore::instance().pixels) return;
-            mpvRenderContextRender(MPVCore::instance().mpv_context, MPVCore::instance().mpv_params);
-            mpvRenderContextReportSwap(MPVCore::instance().mpv_context);
+            if (!core.pixels) return;
+            mpvRenderContextRender(core.mpv_context, core.mpv_params);
+            mpvRenderContextReportSwap(core.mpv_context);
 #else
-            mpvRenderContextRender(MPVCore::instance().mpv_context, MPVCore::instance().mpv_params);
+            mpvRenderContextRender(core.mpv_context, core.mpv_params);
 #ifdef BOREALIS_USE_OPENGL
-            glBindFramebuffer(GL_FRAMEBUFFER, MPVCore::instance().default_framebuffer);
+            glBindFramebuffer(GL_FRAMEBUFFER, core.default_framebuffer);
             glViewport(0, 0, (GLsizei)brls::Application::windowWidth, (GLsizei)brls::Application::windowHeight);
 #endif
-            mpvRenderContextReportSwap(MPVCore::instance().mpv_context);
+            mpvRenderContextReportSwap(core.mpv_context);
 #endif
         }
 #endif
@@ -230,7 +232,10 @@ void MPVCore::on_update(void *self) {
 }
 
 void MPVCore::on_wakeup(void *self) {
-    brls::sync([]() { MPVCore::instance().eventMainLoop(); });
+    brls::sync([]() {
+        if (!MPVCore::instance().getHandle()) return;
+        MPVCore::instance().eventMainLoop();
+    });
 }
 
 #if defined(MPV_BUNDLE_DLL)
@@ -479,16 +484,36 @@ void MPVCore::init() {
 #else
     int advanced_control{1};
     mpv_opengl_init_params gl_init_params{get_proc_address, nullptr};
-    mpv_render_param params[]{{MPV_RENDER_PARAM_API_TYPE, const_cast<char *>(MPV_RENDER_API_TYPE_OPENGL)},
-                              {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl_init_params},
-                              {MPV_RENDER_PARAM_ADVANCED_CONTROL, &advanced_control},
+    std::vector<mpv_render_param> paramsVec{
+        {MPV_RENDER_PARAM_API_TYPE, const_cast<char *>(MPV_RENDER_API_TYPE_OPENGL)},
+        {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl_init_params},
+        {MPV_RENDER_PARAM_ADVANCED_CONTROL, &advanced_control},
+    };
+#if defined(GLFW_EXPOSE_NATIVE_X11) && defined(GLFW_EXPOSE_NATIVE_WAYLAND) && defined(GLFW_PLATFORM_WAYLAND) && defined(GLFW_PLATFORM_X11)
+    int glfwPlatform = glfwGetPlatform();
+    if (glfwPlatform == GLFW_PLATFORM_WAYLAND) {
+        if (void *wlDisplay = glfwGetWaylandDisplay()) {
+            paramsVec.push_back({MPV_RENDER_PARAM_WL_DISPLAY, wlDisplay});
+        }
+    } else if (glfwPlatform == GLFW_PLATFORM_X11) {
+        if (void *x11Display = glfwGetX11Display()) {
+            paramsVec.push_back({MPV_RENDER_PARAM_X11_DISPLAY, x11Display});
+        }
+    }
+#else
 #if defined(GLFW_EXPOSE_NATIVE_X11)
-                              {MPV_RENDER_PARAM_X11_DISPLAY, glfwGetX11Display()},
+    if (void *x11Display = glfwGetX11Display()) {
+        paramsVec.push_back({MPV_RENDER_PARAM_X11_DISPLAY, x11Display});
+    }
 #endif
 #if defined(GLFW_EXPOSE_NATIVE_WAYLAND)
-                              {MPV_RENDER_PARAM_WL_DISPLAY, glfwGetWaylandDisplay()},
+    if (void *wlDisplay = glfwGetWaylandDisplay()) {
+        paramsVec.push_back({MPV_RENDER_PARAM_WL_DISPLAY, wlDisplay});
+    }
 #endif
-                              {MPV_RENDER_PARAM_INVALID, nullptr}};
+#endif
+    paramsVec.push_back({MPV_RENDER_PARAM_INVALID, nullptr});
+    mpv_render_param *params = paramsVec.data();
 #endif
 
     if (mpvRenderContextCreate(&mpv_context, mpv, params) < 0) {
@@ -498,8 +523,8 @@ void MPVCore::init() {
 #ifdef BOREALIS_USE_D3D11
     wiliwili::initCrashDump();
 #endif
-    brls::Logger::info("MPV Version: {}", mpvGetPropertyString(mpv, "mpv-version"));
-    brls::Logger::info("FFMPEG Version: {}", mpvGetPropertyString(mpv, "ffmpeg-version"));
+    brls::Logger::info("MPV Version: {}", getString("mpv-version"));
+    brls::Logger::info("FFMPEG Version: {}", getString("ffmpeg-version"));
     command_async("set", "audio-client-name", APPVersion::getPackageName());
     setVolume(MPVCore::VIDEO_VOLUME);
 
@@ -541,7 +566,13 @@ MPVCore::~MPVCore() = default;
 #endif
 
 void MPVCore::clean() {
-    check_error(mpvCommandString(this->mpv, "quit"));
+    if (this->mpv_context) {
+        mpvRenderContextSetUpdateCallback(this->mpv_context, nullptr, nullptr);
+    }
+    if (this->mpv) {
+        mpvSetWakeupCallback(this->mpv, nullptr, nullptr);
+        check_error(mpvCommandString(this->mpv, "quit"));
+    }
 
     brls::Application::getWindowFocusChangedEvent()->unsubscribe(focusSubscription);
 
@@ -583,7 +614,11 @@ void MPVCore::uninitializeVideo() {
 #ifdef MPV_USE_VAO
     if (shader.vao != 0) glDeleteVertexArrays(1, &shader.vao);
     shader.vao = 0;
+#else
+    shader.aPos      = -1;
+    shader.aTexCoord = -1;
 #endif
+    shader.alphaID    = -1;
     media_framebuffer = 0;
     media_texture     = 0;
     shader.vbo        = 0;
@@ -647,7 +682,12 @@ void MPVCore::initializeVideo() {
 
     if (vertexShader) glDeleteShader(vertexShader);
     if (fragmentShader) glDeleteShader(fragmentShader);
-    this->shader.prog = shaderProgram;
+    this->shader.prog    = shaderProgram;
+    this->shader.alphaID = shaderProgram ? glGetUniformLocation(shaderProgram, "Alpha") : -1;
+#ifndef MPV_USE_VAO
+    this->shader.aPos      = shaderProgram ? glGetAttribLocation(shaderProgram, "aPos") : -1;
+    this->shader.aTexCoord = shaderProgram ? glGetAttribLocation(shaderProgram, "aTexCoord") : -1;
+#endif
 
     // set up vertex data (and buffer(s)) and configure vertex attributes
     // ------------------------------------------------------------------
@@ -856,20 +896,23 @@ void MPVCore::draw(brls::Rect area, float alpha) {
     }
 #else
     // OpenGL 将 FBO 绘制到屏幕上
+    if (shader.prog == 0 || this->media_texture == 0) return;
     glUseProgram(shader.prog);
+    glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, this->media_texture);
 #ifdef MPV_USE_VAO
     glBindVertexArray(shader.vao);
 #else
     glBindBuffer(GL_ARRAY_BUFFER, shader.vbo);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, shader.ebo);
-    static GLuint aPos = glGetAttribLocation(shader.prog, "aPos");
-    glVertexAttribPointer(aPos, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void *)nullptr);
-    glEnableVertexAttribArray(aPos);
-
-    static GLuint aTexCoord = glGetAttribLocation(shader.prog, "aTexCoord");
-    glVertexAttribPointer(aTexCoord, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void *)(3 * sizeof(float)));
-    glEnableVertexAttribArray(aTexCoord);
+    if (shader.aPos >= 0) {
+        glVertexAttribPointer((GLuint)shader.aPos, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void *)nullptr);
+        glEnableVertexAttribArray((GLuint)shader.aPos);
+    }
+    if (shader.aTexCoord >= 0) {
+        glVertexAttribPointer((GLuint)shader.aTexCoord, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void *)(3 * sizeof(float)));
+        glEnableVertexAttribArray((GLuint)shader.aTexCoord);
+    }
 #endif
 
     // Set alpha
@@ -879,8 +922,9 @@ void MPVCore::draw(brls::Rect area, float alpha) {
     } else {
         glDisable(GL_BLEND);
     }
-    static GLint alphaID = glGetUniformLocation(shader.prog, "Alpha");
-    glUniform1f(alphaID, alpha);
+    if (shader.alphaID >= 0) {
+        glUniform1f(shader.alphaID, alpha);
+    }
 
     glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, nullptr);
 #endif
@@ -903,7 +947,7 @@ std::string MPVCore::getCacheSpeed() const {
 }
 
 void MPVCore::eventMainLoop() {
-    while (true) {
+    while (this->mpv) {
         auto event = mpvWaitEvent(this->mpv, 0);
         switch (event->event_id) {
             case MPV_EVENT_NONE:

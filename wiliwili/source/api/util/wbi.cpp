@@ -58,7 +58,11 @@ std::string getMixinKey(const std::string& img_key, const std::string& sub_key) 
     key.reserve(32);
 
     for (size_t i = 0; i < 32; ++i) {
-        key.push_back(raw_key[MIXIN_KEY_ENC_TAB[i]]);
+        size_t idx = static_cast<size_t>(MIXIN_KEY_ENC_TAB[i]);
+        if (idx >= raw_key.size()) {
+            return "";
+        }
+        key.push_back(raw_key[idx]);
     }
 
     return key;
@@ -68,11 +72,20 @@ void updateWbiKeys(const std::function<void()>& success, const ErrorCallback& er
     const std::time_t now = std::time(nullptr);
 
     // 如果距离上次更新时间少于1小时，则不更新
-    if (now - g_last_update_time < 3600 && !g_mixin_key.empty()) {
-        success();
-        return;
+    {
+        std::lock_guard lock(g_mixin_key_mutex);
+        if (now - g_last_update_time < 3600 && !g_mixin_key.empty()) {
+            // 释放锁后再调用回调，避免死锁
+            goto ready;
+        }
     }
+    goto fetch;
 
+ready:
+    success();
+    return;
+
+fetch:
     auto session = HTTP::createSession();
     session->SetUrl(cpr::Url{parseLink(Api::Nav)});
     session->GetCallback([success, error, now](const cpr::Response& r) {
@@ -85,11 +98,16 @@ void updateWbiKeys(const std::function<void()>& success, const ErrorCallback& er
                 res.contains("data") && res["data"].contains("wbi_img")) {
                 const std::string img_key = extractKeyFromUrl(res["data"]["wbi_img"]["img_url"]);
                 const std::string sub_key = extractKeyFromUrl(res["data"]["wbi_img"]["sub_url"]);
+                const std::string mixin   = getMixinKey(img_key, sub_key);
+                if (mixin.size() != 32) {
+                    ERROR_MSG("WBI签名失败", -412);
+                    return;
+                }
 
                 // 计算并缓存 mixin_key
                 {
                     std::lock_guard lock(g_mixin_key_mutex);
-                    g_mixin_key        = getMixinKey(img_key, sub_key);
+                    g_mixin_key        = mixin;
                     g_last_update_time = now;
                 }
 
@@ -142,7 +160,12 @@ void encWbi(cpr::Parameters& params) {
     }
 
     // 计算 w_rid
-    std::string w_rid = websocketpp::md5::md5_hash_hex(query + g_mixin_key);
+    std::string mixin_key;
+    {
+        std::lock_guard lock(g_mixin_key_mutex);
+        mixin_key = g_mixin_key;
+    }
+    std::string w_rid = websocketpp::md5::md5_hash_hex(query + mixin_key);
 
     // 添加 w_rid 参数
     params.Add({"w_rid", w_rid});

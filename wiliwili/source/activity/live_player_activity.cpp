@@ -437,10 +437,9 @@ void LiveActivity::onDanmakuInfo(int roomid, const bilibili::LiveDanmakuinfo& in
                     return;
                 }
 
-                ASYNC_RETAIN
-                // 使用brls::sync确保在UI线程中更新UI
-                brls::sync([state, msg, ASYNC_TOKEN]() {
-                    ASYNC_RELEASE
+                // 使用brls::sync确保在UI线程中更新UI；由 state->isActive (shared_ptr<atomic>) 保证线程安全，
+                // 避免在后台线程调用非线程安全的 ASYNC_RETAIN
+                brls::sync([state, msg, this]() {
                     if (!state->isActive.load(std::memory_order_acquire)) {
                         brls::Logger::debug("LiveActivity: UI更新中断: 对象已被销毁");
                         return;
@@ -939,8 +938,10 @@ void LiveActivity::follow_anchor(bool follow) {
     BILI::follow_up(
         csrf, std::to_string(uid), follow,
         [ASYNC_TOKEN, follow]() {
-            ASYNC_RELEASE
-            this->anchor_following = follow;
+            brls::sync([ASYNC_TOKEN, follow]() {
+                ASYNC_RELEASE
+                this->anchor_following = follow;
+            });
         },
         [ASYNC_TOKEN](BILI_ERR) {
             brls::Logger::error("follow_up: {}", error);
@@ -1041,7 +1042,7 @@ void LiveActivity::requestHistoryDanmaku(int roomid) {
             
             if (dan_list.empty()) {
                 brls::Logger::debug("LiveActivity: 未获取到历史弹幕");
-                ASYNC_RELEASE
+                brls::sync([ASYNC_TOKEN]() { ASYNC_RELEASE });
                 return;
             }
 
@@ -1055,8 +1056,8 @@ void LiveActivity::requestHistoryDanmaku(int roomid) {
             });
         },
         [ASYNC_TOKEN](BILI_ERR) {
-            ASYNC_RELEASE
             brls::Logger::error("LiveActivity: 历史弹幕请求失败: {}, code: {}", error, code);
+            brls::sync([ASYNC_TOKEN]() { ASYNC_RELEASE });
         }
     );
 }

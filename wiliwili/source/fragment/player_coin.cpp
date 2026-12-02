@@ -82,8 +82,8 @@ void PlayerCoin::getCoinExp() {
             });
         },
         [ASYNC_TOKEN](BILI_ERR) {
-            ASYNC_RELEASE
             brls::Logger::error("{}", error);
+            brls::sync([ASYNC_TOKEN]() { ASYNC_RELEASE });
         });
 }
 

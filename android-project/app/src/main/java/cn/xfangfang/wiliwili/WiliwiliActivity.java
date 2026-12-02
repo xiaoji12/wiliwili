@@ -1,7 +1,20 @@
 package cn.xfangfang.wiliwili;
 
+import android.os.Build;
 import android.os.Bundle;
+import android.util.Base64;
+import android.util.Log;
 import android.view.KeyEvent;
+
+import java.io.BufferedOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+import java.security.cert.Certificate;
+import java.security.cert.X509Certificate;
+import java.util.Enumeration;
 
 import org.libsdl.app.BorealisHandler;
 import org.libsdl.app.PlatformUtils;
@@ -96,8 +109,76 @@ public class WiliwiliActivity extends SDLActivity
         return super.dispatchKeyEvent(remapped);
     }
 
+    /**
+     * Exports the device's trusted root CA certificates from AndroidCAStore into
+     * {@code <filesDir>/cacert.pem} so libcurl + mbedtls can verify HTTPS on
+     * Android 14-17 / HyperOS 4.0 where system CAs moved to the Conscrypt APEX.
+     */
+    private void exportSystemCaBundle() {
+        try {
+            File filesDir = getFilesDir();
+            if (filesDir == null) return;
+            File outFile = new File(filesDir, "cacert.pem");
+            File markerFile = new File(filesDir, "cacert.fingerprint");
+            String fingerprint = Build.FINGERPRINT != null ? Build.FINGERPRINT : "unknown";
+
+            if (outFile.exists() && outFile.length() > 0 && markerFile.exists()) {
+                byte[] buf = new byte[(int) Math.min(markerFile.length(), 1024)];
+                try (FileInputStream fis = new FileInputStream(markerFile)) {
+                    int n = fis.read(buf);
+                    if (n > 0 && fingerprint.equals(new String(buf, 0, n, StandardCharsets.UTF_8))) {
+                        return;
+                    }
+                }
+            }
+
+            KeyStore ks = KeyStore.getInstance("AndroidCAStore");
+            ks.load(null, null);
+            File tmpFile = new File(filesDir, "cacert.pem.tmp");
+            try (BufferedOutputStream bos = new BufferedOutputStream(new FileOutputStream(tmpFile))) {
+                Enumeration<String> aliases = ks.aliases();
+                while (aliases.hasMoreElements()) {
+                    String alias = aliases.nextElement();
+                    Certificate cert = ks.getCertificate(alias);
+                    if (cert instanceof X509Certificate) {
+                        bos.write("-----BEGIN CERTIFICATE-----\n".getBytes(StandardCharsets.US_ASCII));
+                        byte[] encoded = Base64.encode(cert.getEncoded(), Base64.DEFAULT);
+                        bos.write(encoded);
+                        if (encoded.length == 0 || encoded[encoded.length - 1] != '\n') {
+                            bos.write('\n');
+                        }
+                        bos.write("-----END CERTIFICATE-----\n".getBytes(StandardCharsets.US_ASCII));
+                    }
+                }
+                bos.flush();
+            }
+            if (tmpFile.length() > 0) {
+                if (!tmpFile.renameTo(outFile)) {
+                    // Fallback copy if rename failed
+                    try (FileInputStream in = new FileInputStream(tmpFile);
+                         FileOutputStream out = new FileOutputStream(outFile)) {
+                        byte[] buf = new byte[8192];
+                        int len;
+                        while ((len = in.read(buf)) > 0) {
+                            out.write(buf, 0, len);
+                        }
+                    }
+                    tmpFile.delete();
+                }
+                try (FileOutputStream fos = new FileOutputStream(markerFile)) {
+                    fos.write(fingerprint.getBytes(StandardCharsets.UTF_8));
+                }
+            } else {
+                tmpFile.delete();
+            }
+        } catch (Throwable t) {
+            Log.w("wiliwili", "Failed to export AndroidCAStore bundle: " + t.getMessage());
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        exportSystemCaBundle();
         super.onCreate(savedInstanceState);
 
         // Receive brightness changes from borealis
@@ -116,8 +197,9 @@ public class WiliwiliActivity extends SDLActivity
 
     @Override
     protected String[] getLibraries() {
-        // Load SDL2, prebuilt libmpv and the wiliwili app (SDL_main)
+        // Load C++ STL first, then SDL2, prebuilt libmpv and the wiliwili app (SDL_main)
         return new String[] {
+                "c++_shared",
                 "SDL2",
                 "mpv",
                 "wiliwili"

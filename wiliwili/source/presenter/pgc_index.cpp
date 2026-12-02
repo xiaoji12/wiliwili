@@ -8,6 +8,7 @@
 #include "presenter/pgc_index.hpp"
 #include <pystring.h>
 #include "borealis/core/logger.hpp"
+#include "borealis/core/thread.hpp"
 
 void PGCIndexRequest::onPGCIndex(const bilibili::PGCIndexResultWrapper& result) {}
 
@@ -32,17 +33,21 @@ void PGCIndexRequest::requestPGCIndex(const std::string& param, int page) {
     BILI::get_pgc_index(
         param, page,
         [ASYNC_TOKEN](const bilibili::PGCIndexResultWrapper& result) {
-            ASYNC_RELEASE
-            if (result.num != this->requestIndex) {
-                brls::Logger::error("获取视频列表 错误的index: {} 请求的index: {}", result.num, this->requestIndex);
-                return;
-            }
-            this->requestIndex++;
-            this->onPGCIndex(result);
+            brls::sync([ASYNC_TOKEN, result]() {
+                ASYNC_RELEASE
+                if (result.num != this->requestIndex) {
+                    brls::Logger::error("获取视频列表 错误的index: {} 请求的index: {}", result.num, this->requestIndex);
+                    return;
+                }
+                this->requestIndex++;
+                this->onPGCIndex(result);
+            });
         },
         [ASYNC_TOKEN](BILI_ERR) {
-            ASYNC_RELEASE
-            this->onError(error);
+            brls::sync([ASYNC_TOKEN, error]() {
+                ASYNC_RELEASE
+                this->onError(error);
+            });
         });
 }
 
@@ -50,12 +55,16 @@ void PGCIndexRequest::requestPGCFilter() {
     ASYNC_RETAIN
     BILI::get_pgc_all_filter(
         [ASYNC_TOKEN](const bilibili::PGCIndexFilters& result) {
-            ASYNC_RELEASE
-            INDEX_FILTERS = result;
-            this->onPGCFilter(result);
+            brls::sync([ASYNC_TOKEN, result]() {
+                ASYNC_RELEASE
+                INDEX_FILTERS = result;
+                this->onPGCFilter(result);
+            });
         },
         [ASYNC_TOKEN](BILI_ERR) {
-            ASYNC_RELEASE
-            this->onError(error);
+            brls::sync([ASYNC_TOKEN, error]() {
+                ASYNC_RELEASE
+                this->onError(error);
+            });
         });
 }

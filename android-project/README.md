@@ -161,3 +161,18 @@ SSL 后端自动探测，避免不同 runner 上探测结果不一致。
 - **测速并查看延迟**：并行测量两个服务端的响应延迟，并标出最快节点。
 
 选择保存在 `player_sponsor_server`，切换后立即生效，无需重启。
+
+## v1.6.5-cn：Android 14–17 / HyperOS 4.0 启动修复与 Linux 稳定性修复
+
+- **Android 启动修复**：
+  - `main.cpp` 在 Android 下引入 `<SDL2/SDL_main.h>`，确保 `libwiliwili.so` 正确导出 `SDL_main` 入口符号；
+  - `ProgramConfig::getConfigDir()` / `getHomePath()` 在 Android 下改用 `SDL_AndroidGetInternalStoragePath()`，修复因 `getenv("HOME")` 为空导致的启动即崩溃；
+  - 修复 `HIDDeviceManager` 在 Android 12–17（`targetSdkVersion 34`）下因 `registerReceiver` 缺少 `RECEIVER_EXPORTED`、缺少 `BLUETOOTH_CONNECT` 权限检查及隐式可变 `PendingIntent` 触发的 `SecurityException` / `IllegalArgumentException`；
+  - 修复 `SDLSurface` 在 Android 16/17 与 HyperOS 4.0 忽略横屏锁定时因跳过 `mIsSurfaceReady` 导致的黑屏无法启动；
+  - 启动时从 `AndroidCAStore` 导出系统根证书供 `libcurl + mbedtls` 使用，修复 Android 14+ 证书迁移至 Conscrypt APEX 后的 HTTPS 校验；
+  - 加固 `PlatformUtils` / `BorealisHandler` 的空指针与异常保护，避免 JNI 未捕获异常中止进程。
+- **Linux 稳定性修复**：
+  - 全部 37 处非主线程 `ASYNC_RELEASE` / `ASYNC_RETAIN` 回调切回主线程，消除多并发网络请求下的竞争与双重释放；
+  - 修复播放页「稍后再看」异步回调未绑定生命周期保护导致的关闭页面后悬空指针崩溃；
+  - 修复 `ImageHelper` 使用 `downloaded_bytes` 解码越界、工作线程调用 `ptrUnlock()` / `describe()` 及退出时序问题；
+  - 修复 `MPVCore` 清理/重启竞态、GLFW Wayland/X11 双端句柄传参及 `wbi.cpp` / `WebMask` / `LiveDanmaku` / `SponsorBlock` 多线程安全问题。

@@ -15,7 +15,7 @@
 #include "utils/activity_helper.hpp"
 #include "view/mpv_core.hpp"
 
-#ifdef IOS
+#if defined(ANDROID) || defined(__ANDROID__) || defined(IOS)
 #include <SDL2/SDL_main.h>
 #endif
 

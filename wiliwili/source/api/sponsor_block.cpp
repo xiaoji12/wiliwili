@@ -59,6 +59,7 @@ void SponsorBlock::measureLatency(std::function<void(const std::vector<int64_t>&
 
     for (size_t i = 0; i < servers.size(); ++i) {
         auto session = std::make_shared<cpr::Session>();
+        bilibili::HTTP::configureTls(session->GetCurlHolder()->handle);
         session->SetUrl(cpr::Url{servers[i] + "/api/skipSegments/0000"});
         session->SetHeader(cpr::Header{{"User-Agent", "wiliwili"}});
         session->SetTimeout(cpr::Timeout{SPONSOR_TIMEOUT_MS});
@@ -123,7 +124,9 @@ void SponsorBlock::requestSegments(const std::string& hashPrefix, const std::str
     //   - 后者固定携带 B 站的 Referer / Origin 请求头，发往第三方域名不合适
     //   - 这里只继承用户在设置中配置的代理与 SSL 校验开关，保证网络环境一致
     auto session = std::make_shared<cpr::Session>();
-    session->SetUrl(cpr::Url{SERVER + "/api/skipSegments/" + hashPrefix});
+    bilibili::HTTP::configureTls(session->GetCurlHolder()->handle);
+    const std::string server = getServer();
+    session->SetUrl(cpr::Url{server + "/api/skipSegments/" + hashPrefix});
     session->SetHeader(cpr::Header{{"User-Agent", "wiliwili"}});
     session->SetTimeout(cpr::Timeout{SPONSOR_TIMEOUT_MS});
     session->SetConnectTimeout(cpr::ConnectTimeout{SPONSOR_TIMEOUT_MS});
@@ -176,7 +179,8 @@ void SponsorBlock::applySegments(const std::string& body, const std::string& bvi
                 if (actionType != "skip" && actionType != "poi") continue;
 
                 const std::string category = s.value("category", std::string{});
-                if (std::find(CATEGORIES.begin(), CATEGORIES.end(), category) == CATEGORIES.end()) continue;
+                const auto cats            = getCategories();
+                if (std::find(cats.begin(), cats.end(), category) == cats.end()) continue;
 
                 SponsorSegment seg;
                 seg.start      = s["segment"][0].get<double>();
@@ -377,7 +381,9 @@ void SponsorBlock::submit(const std::string& bvid, int64_t cid, double start, do
 
     // 与 GET 一样使用独立 session：不要带上 B 站的 Referer / Origin
     auto session = std::make_shared<cpr::Session>();
-    session->SetUrl(cpr::Url{SERVER + "/api/skipSegments"});
+    bilibili::HTTP::configureTls(session->GetCurlHolder()->handle);
+    const std::string server = getServer();
+    session->SetUrl(cpr::Url{server + "/api/skipSegments"});
     session->SetHeader(cpr::Header{{"User-Agent", "wiliwili"}, {"Content-Type", "application/json"}});
     session->SetBody(cpr::Body{body.dump()});
     session->SetTimeout(cpr::Timeout{SPONSOR_TIMEOUT_MS});

@@ -11,8 +11,16 @@
 #include "utils/config_helper.hpp"
 
 #include <cstddef>
+#include <cstring>
 #include <ctime>
 #include <string>
+
+namespace {
+struct LiveWakeupMsg {
+    int cmd;              // 1 = heartbeat, 2 = send binary packet
+    std::string *packet;  // owned heap string when cmd == 2
+};
+}  // namespace
 
 namespace bilibili {
 void BilibiliClient::get_live_danmaku_info(int roomid, const std::function<void(LiveDanmakuinfo)> &callback,
@@ -30,8 +38,8 @@ static void mongoose_event_handler(struct mg_connection *nc, int ev, void *ev_da
 static void heartbeat_timer(void *param) {
     auto liveDanmaku = static_cast<LiveDanmaku *>(param);
     if (liveDanmaku->is_connected() && liveDanmaku->is_evOK()) {
-        int cmd = 1; // 心跳命令
-        mg_wakeup(liveDanmaku->mgr, liveDanmaku->nc->id, &cmd, sizeof(cmd));
+        LiveWakeupMsg msg{1, nullptr};
+        mg_wakeup(liveDanmaku->mgr, liveDanmaku->nc->id, &msg, sizeof(msg));
     }
 }
 
@@ -106,6 +114,11 @@ void LiveDanmaku::connect(int room_id, uint64_t uid, const bilibili::LiveDanmaku
     this->uid = uid;
     this->info = info;
     
+    if (this->info.host_list.empty()) {
+        brls::Logger::error("(LiveDanmaku) host_list is empty");
+        return;
+    }
+
     // 创建并配置Mongoose
     mgr = new mg_mgr;
     mg_log_set(MG_LL_NONE);
@@ -206,8 +219,8 @@ void LiveDanmaku::send_join_request(const int room_id, const uint64_t uid) {
     std::vector<uint8_t> packet = encode_packet(0, 7, join_request_str);
     
     // 在主Mongoose线程中安全发送
-    auto *packet_ptr = new std::string(packet.begin(), packet.end());
-    mg_wakeup(mgr, nc->id, &packet_ptr, sizeof(void*));
+    LiveWakeupMsg msg{2, new std::string(packet.begin(), packet.end())};
+    mg_wakeup(mgr, nc->id, &msg, sizeof(msg));
 }
 
 void LiveDanmaku::send_heartbeat() {
@@ -219,8 +232,8 @@ void LiveDanmaku::send_heartbeat() {
     std::vector<uint8_t> packet = encode_packet(0, 2, "");
     
     // 在主Mongoose线程中安全发送
-    auto *packet_ptr = new std::string(packet.begin(), packet.end());
-    mg_wakeup(mgr, nc->id, &packet_ptr, sizeof(void*));
+    LiveWakeupMsg msg{2, new std::string(packet.begin(), packet.end())};
+    mg_wakeup(mgr, nc->id, &msg, sizeof(msg));
 }
 
 void LiveDanmaku::send_text_message(const std::string &message) {
@@ -260,21 +273,17 @@ static void mongoose_event_handler(struct mg_connection *nc, int ev, void *ev_da
     } else if (ev == MG_EV_WAKEUP) {
         // 处理唤醒事件
         struct mg_str *data = (struct mg_str *)ev_data;
-        if (data != nullptr && data->len >= sizeof(int)) {
-            int *cmd = (int *)data->buf;
-            if (*cmd == 1) {
+        if (data != nullptr && data->len == sizeof(LiveWakeupMsg)) {
+            LiveWakeupMsg msg{};
+            std::memcpy(&msg, data->buf, sizeof(LiveWakeupMsg));
+            if (msg.cmd == 1) {
                 // 心跳命令
                 liveDanmaku->send_heartbeat();
-            } else {
-                // 数据包指针
-                std::string **packet_ptr = (std::string **)data->buf;
-                if (*packet_ptr != nullptr) {
-                    // 发送数据包
-                    mg_ws_send(nc, (*packet_ptr)->data(), (*packet_ptr)->size(), WEBSOCKET_OP_BINARY);
-                    // 释放内存
-                    delete *packet_ptr;
-                    *packet_ptr = nullptr;
-                }
+            } else if (msg.cmd == 2 && msg.packet != nullptr) {
+                // 发送数据包
+                mg_ws_send(nc, msg.packet->data(), msg.packet->size(), WEBSOCKET_OP_BINARY);
+                // 释放内存
+                delete msg.packet;
             }
         }
     }

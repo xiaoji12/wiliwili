@@ -20,8 +20,8 @@ void CommentAction::commentLike(const std::string& oid, uint64_t rpid, bool acti
     BILI::be_agree_comment(
         ProgramConfig::instance().getCSRF(), oid, rpid, action, type,
         [ASYNC_TOKEN, oid, rpid, action]() {
-            ASYNC_RELEASE
             brls::Logger::debug("Comment like success: {} {} {}", oid, rpid, action);
+            brls::sync([ASYNC_TOKEN]() { ASYNC_RELEASE });
         },
         [ASYNC_TOKEN, oid, rpid, action](BILI_ERR) {
             brls::Logger::error("Comment like error: {} {} {}", oid, rpid, action);
@@ -37,8 +37,8 @@ void CommentAction::commentDislike(const std::string& oid, uint64_t rpid, bool a
     BILI::be_disagree_comment(
         ProgramConfig::instance().getCSRF(), oid, rpid, action, type,
         [ASYNC_TOKEN, oid, rpid, action]() {
-            ASYNC_RELEASE
             brls::Logger::debug("Comment dislike success: {} {} {}", oid, rpid, action);
+            brls::sync([ASYNC_TOKEN]() { ASYNC_RELEASE });
         },
         [ASYNC_TOKEN, oid, rpid, action](BILI_ERR) {
             brls::Logger::error("Comment dislike error: {} {} {}", oid, rpid, action);
@@ -74,8 +74,8 @@ void CommentAction::commentDelete(const std::string& oid, uint64_t rpid, int typ
     BILI::delete_comment(
         ProgramConfig::instance().getCSRF(), oid, rpid, type,
         [ASYNC_TOKEN, oid, rpid]() {
-            ASYNC_RELEASE
             brls::Logger::debug("Comment delete success: {} {}", oid, rpid);
+            brls::sync([ASYNC_TOKEN]() { ASYNC_RELEASE });
         },
         [ASYNC_TOKEN, oid, rpid](BILI_ERR) {
             brls::Logger::error("Comment action error: {} {}", oid, rpid);
@@ -120,9 +120,11 @@ void CommentRequest::requestVideoComment(const std::string& oid, int next, int m
             });
         },
         [ASYNC_TOKEN](BILI_ERR) {
-            ASYNC_RELEASE
             brls::Logger::error("request comment error: {}", error);
-            this->onRequestCommentError(error);
+            brls::sync([ASYNC_TOKEN, error]() {
+                ASYNC_RELEASE
+                this->onRequestCommentError(error);
+            });
         });
 }
 
@@ -141,8 +143,8 @@ void DynamicAction::dynamicLike(const std::string& id, bool action) {
     BILI::be_agree_dynamic(
         ProgramConfig::instance().getCSRF(), id, action,
         [ASYNC_TOKEN, id, action]() {
-            ASYNC_RELEASE
             brls::Logger::debug("Dynamic action success: {} {}", id, action);
+            brls::sync([ASYNC_TOKEN]() { ASYNC_RELEASE });
         },
         [ASYNC_TOKEN, id, action](BILI_ERR) {
             brls::Logger::error("Comment action error: {} {}", id, action);
