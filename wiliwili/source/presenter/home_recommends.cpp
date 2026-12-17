@@ -3,6 +3,7 @@
 //
 
 #include <borealis/core/style.hpp>
+#include <borealis/core/thread.hpp>
 #include "presenter/home_recommends.hpp"
 #include "bilibili.h"
 
@@ -34,14 +35,21 @@ void Home::requestData(bool refresh, FeedType type) {
 void Home::requestRecommendVideoList(int index, int num, int fresh, FeedType type) {
     CHECK_AND_SET_REQUEST
     static int y_num = (int)brls::getStyle().getMetric("wiliwili/grid/span/4");
+    ASYNC_RETAIN
     BILI::get_recommend(
         index, num, 0, type == FeedType::V1 ? "V1" : "CLIENT_SELECTED", 3, y_num,
-        [this](const bilibili::RecommendVideoListResultWrapper &result) {
-            this->onRecommendVideoList(result);
-            UNSET_REQUEST
+        [ASYNC_TOKEN](const bilibili::RecommendVideoListResultWrapper &result) {
+            brls::sync([ASYNC_TOKEN, result]() {
+                ASYNC_RELEASE
+                this->onRecommendVideoList(result);
+                UNSET_REQUEST
+            });
         },
-        [this](BILI_ERR) {
-            this->onError(error);
-            UNSET_REQUEST
+        [ASYNC_TOKEN](BILI_ERR) {
+            brls::sync([ASYNC_TOKEN, error]() {
+                ASYNC_RELEASE
+                this->onError(error);
+                UNSET_REQUEST
+            });
         });
 }

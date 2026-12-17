@@ -48,11 +48,14 @@ DLNAActivity::DLNAActivity() {
     dlna->setDeviceInfo("modelURL", "https://github.com/xfangfang/wiliwili");
     dlna->start();
 
-    dlnaEventSubscribeID = DLNA_EVENT.subscribe([this](const std::string& event, void* data) {
+    auto aliveFlag       = this->alive;
+    dlnaEventSubscribeID = DLNA_EVENT.subscribe([this, aliveFlag](const std::string& event, void* data) {
+        if (!aliveFlag->load(std::memory_order_acquire)) return;
         if (event == "CurrentURI") {
             std::string url = std::string{(char*)data};
             brls::Logger::info("CurrentURI: {}", url);
-            brls::sync([this, url]() {
+            brls::sync([this, aliveFlag, url]() {
+                if (!aliveFlag->load(std::memory_order_acquire)) return;
                 MPVCore::instance().reset();
                 video->setTitle("wiliwili/setting/tools/others/dlna"_i18n);
                 video->showOSD(true);
@@ -60,9 +63,13 @@ DLNAActivity::DLNAActivity() {
             });
         } else if (event == "CurrentURIMetaData") {
             std::string name = std::string{(char*)data};
-            brls::sync([this, name]() { video->setTitle(name); });
+            brls::sync([this, aliveFlag, name]() {
+                if (!aliveFlag->load(std::memory_order_acquire)) return;
+                video->setTitle(name);
+            });
         } else if (event == "Stop") {
-            brls::sync([this]() {
+            brls::sync([this, aliveFlag]() {
+                if (!aliveFlag->load(std::memory_order_acquire)) return;
                 MPVCore::instance().pause();
                 video->showOSD(false);
                 video->setTitle("wiliwili/setting/tools/others/dlna_waiting"_i18n);
@@ -86,7 +93,8 @@ DLNAActivity::DLNAActivity() {
             });
         } else if (event == "Error") {
             std::string msg = std::string{(const char*)data};
-            brls::sync([this, msg]() {
+            brls::sync([this, aliveFlag, msg]() {
+                if (!aliveFlag->load(std::memory_order_acquire)) return;
                 video->showOSD(false);
                 video->setTitle("[Error] " + msg);
             });
@@ -193,7 +201,11 @@ void DLNAActivity::onContentAvailable() {
     this->video->registerCommonActions(this);
 
     // 手动将焦点 赋给video组件，这将允许焦点进入video组件内部
-    brls::sync([this]() { brls::Application::giveFocus(video); });
+    auto aliveFlag = this->alive;
+    brls::sync([this, aliveFlag]() {
+        if (!aliveFlag->load(std::memory_order_acquire)) return;
+        brls::Application::giveFocus(video);
+    });
 }
 
 void DLNAActivity::dismiss() {
@@ -205,6 +217,7 @@ void DLNAActivity::dismiss() {
 }
 
 DLNAActivity::~DLNAActivity() {
+    if (alive) alive->store(false, std::memory_order_release);
     MPV_E->unsubscribe(mpvEventSubscribeID);
     DLNA_EVENT.unsubscribe(dlnaEventSubscribeID);
     dlna->stop();

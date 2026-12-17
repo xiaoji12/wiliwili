@@ -66,49 +66,47 @@ void HomeBangumi::onBangumiList(const bilibili::PGCResultWrapper& result) {
         return;
     }
 
-    brls::sync([this, result]() {
-        int span4 = brls::Application::getStyle().getMetric("wiliwili/grid/span/4");
-        int span5 = brls::Application::getStyle().getMetric("wiliwili/grid/span/5");
+    int span4 = brls::Application::getStyle().getMetric("wiliwili/grid/span/4");
+    int span5 = brls::Application::getStyle().getMetric("wiliwili/grid/span/5");
 
-        for (const auto& i : result.modules) {
-            if (i.items.empty()) continue;
-            auto* item = new AutoSidebarItem();
-            item->setTabStyle(AutoTabBarStyle::PLAIN);
-            item->setLabel(i.title);
-            item->setFontSize(18);
-            this->tabFrame->addTab(item, [this, i, span4, span5]() {
-                auto container = new AttachedView();
-                container->setMarginTop(12);
-                auto grid = new RecyclingGrid();
-                grid->setPadding(0, 10, 0, 20);
-                grid->setGrow(1);
-                if (i.style == "double_feed" || i.style == "follow") {
-                    // 封面横图
-                    grid->applyXMLAttribute("itemSpace", "20");
-                    grid->spanCount = span4;
-                    grid->applyXMLAttribute("itemHeight", "200");
-                    grid->registerCell("Cell", []() { return RecyclingGridItemPGCVideoCard::create(false); });
-                    grid->registerCell("CellMore", []() { return RecyclingGridItemViewMoreCard::create(false); });
+    for (const auto& i : result.modules) {
+        if (i.items.empty()) continue;
+        auto* item = new AutoSidebarItem();
+        item->setTabStyle(AutoTabBarStyle::PLAIN);
+        item->setLabel(i.title);
+        item->setFontSize(18);
+        this->tabFrame->addTab(item, [this, i, span4, span5]() {
+            auto container = new AttachedView();
+            container->setMarginTop(12);
+            auto grid = new RecyclingGrid();
+            grid->setPadding(0, 10, 0, 20);
+            grid->setGrow(1);
+            if (i.style == "double_feed" || i.style == "follow") {
+                // 封面横图
+                grid->applyXMLAttribute("itemSpace", "20");
+                grid->spanCount = span4;
+                grid->applyXMLAttribute("itemHeight", "200");
+                grid->registerCell("Cell", []() { return RecyclingGridItemPGCVideoCard::create(false); });
+                grid->registerCell("CellMore", []() { return RecyclingGridItemViewMoreCard::create(false); });
 
-                    // 猜你喜欢tab 监控下一页请求
-                    if (i.style == "double_feed") {
-                        grid->onNextPage([this]() { this->requestData(false); });
-                    }
-                } else {
-                    // 封面竖图
-                    grid->applyXMLAttribute("itemSpace", "31.4");
-                    grid->spanCount = span5;
-                    grid->applyXMLAttribute("itemHeight", "320");
-                    grid->registerCell("Cell", []() { return RecyclingGridItemPGCVideoCard::create(true); });
-                    grid->registerCell("CellMore", []() { return RecyclingGridItemViewMoreCard::create(true); });
+                // 猜你喜欢tab 监控下一页请求
+                if (i.style == "double_feed") {
+                    grid->onNextPage([this]() { this->requestData(false); });
                 }
+            } else {
+                // 封面竖图
+                grid->applyXMLAttribute("itemSpace", "31.4");
+                grid->spanCount = span5;
+                grid->applyXMLAttribute("itemHeight", "320");
+                grid->registerCell("Cell", []() { return RecyclingGridItemPGCVideoCard::create(true); });
+                grid->registerCell("CellMore", []() { return RecyclingGridItemViewMoreCard::create(true); });
+            }
 
-                container->addView(grid);
-                grid->setDataSource(new DataSourcePGCVideoList(i));
-                return container;
-            });
-        }
-    });
+            container->addView(grid);
+            grid->setDataSource(new DataSourcePGCVideoList(i));
+            return container;
+        });
+    }
 }
 
 HomeBangumi::~HomeBangumi() { brls::Logger::debug("Fragment HomeBangumiActivity: delete"); }

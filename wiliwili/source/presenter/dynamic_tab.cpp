@@ -2,8 +2,9 @@
 // Created by fang on 2022/8/19.
 //
 
+#include <borealis/core/i18n.hpp>
+#include <borealis/core/thread.hpp>
 #include "bilibili.h"
-#include "borealis/core/i18n.hpp"
 #include "presenter/dynamic_tab.hpp"
 #include "utils/config_helper.hpp"
 
@@ -25,17 +26,24 @@ void DynamicTabRequest::requestUpList() {
         return;
     }
     CHECK_AND_SET_REQUEST
+    ASYNC_RETAIN
     BILI::dynamic_up_list(
-        [this](const bilibili::DynamicUpListResultWrapper &result) {
-            this->onUpList(result);
-            UNSET_REQUEST
+        [ASYNC_TOKEN](const bilibili::DynamicUpListResultWrapper &result) {
+            brls::sync([ASYNC_TOKEN, result]() {
+                ASYNC_RELEASE
+                this->onUpList(result);
+                UNSET_REQUEST
+            });
         },
-        [this](BILI_ERR) {
-            if (code == -6) {
-                this->onError("账号未登录");
-            } else {
-                this->onError(error);
-            }
-            UNSET_REQUEST
+        [ASYNC_TOKEN](BILI_ERR) {
+            brls::sync([ASYNC_TOKEN, code, error]() {
+                ASYNC_RELEASE
+                if (code == -6) {
+                    this->onError("账号未登录");
+                } else {
+                    this->onError(error);
+                }
+                UNSET_REQUEST
+            });
         });
 }

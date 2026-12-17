@@ -2,6 +2,7 @@
 // Created by fang on 2022/7/10.
 //
 
+#include <borealis/core/thread.hpp>
 #include "bilibili.h"
 #include "bilibili/result/home_hots_all_result.h"
 #include "presenter/home_hots_all.hpp"
@@ -17,17 +18,24 @@ void HomeHotsAllRequest::requestData(bool refresh) {
 
 void HomeHotsAllRequest::requestHotsAllVideoList(int index, int num) {
     CHECK_AND_SET_REQUEST
+    ASYNC_RETAIN
     BILI::get_hots_all(
         index, num,
-        [this, index](const bilibili::HotsAllVideoListResult &result, bool no_more) {
-            if (no_more) {
-            } else {
-                this->onHotsAllVideoList(result, index);
-            }
-            UNSET_REQUEST
+        [ASYNC_TOKEN, index](const bilibili::HotsAllVideoListResult &result, bool no_more) {
+            brls::sync([ASYNC_TOKEN, index, result, no_more]() {
+                ASYNC_RELEASE
+                if (no_more) {
+                } else {
+                    this->onHotsAllVideoList(result, index);
+                }
+                UNSET_REQUEST
+            });
         },
-        [this](BILI_ERR) {
-            this->onError(error);
-            UNSET_REQUEST
+        [ASYNC_TOKEN](BILI_ERR) {
+            brls::sync([ASYNC_TOKEN, error]() {
+                ASYNC_RELEASE
+                this->onError(error);
+                UNSET_REQUEST
+            });
         });
 }

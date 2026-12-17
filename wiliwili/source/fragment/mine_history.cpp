@@ -136,21 +136,19 @@ void MineHistory::onHistoryList(const bilibili::HistoryVideoResultWrapper& resul
         brls::Logger::verbose("history: {}: {}", i.title, i.progress);
     }
 
-    int view_at = this->cursor.view_at;
-    brls::Threading::sync([this, result, view_at]() {
-        auto* datasource = dynamic_cast<DataSourceMineHistoryVideoList*>(recyclingGrid->getDataSource());
-        if (datasource && view_at != 0) {
-            if (!result.list.empty()) {
-                datasource->appendData(result.list);
-                recyclingGrid->notifyDataChanged();
-            }
-        } else {
-            recyclingGrid->setDataSource(new DataSourceMineHistoryVideoList(result.list));
+    int view_at      = this->cursor.view_at;
+    auto* datasource = dynamic_cast<DataSourceMineHistoryVideoList*>(recyclingGrid->getDataSource());
+    if (datasource && view_at != 0) {
+        if (!result.list.empty()) {
+            datasource->appendData(result.list);
+            recyclingGrid->notifyDataChanged();
         }
-    });
+    } else {
+        recyclingGrid->setDataSource(new DataSourceMineHistoryVideoList(result.list));
+    }
 }
 
 void MineHistory::onError(const std::string& error) {
     brls::Logger::error("MineHistory::onError: {}", error);
-    brls::sync([this, error]() { this->recyclingGrid->setError(error); });
+    this->recyclingGrid->setError(error);
 }

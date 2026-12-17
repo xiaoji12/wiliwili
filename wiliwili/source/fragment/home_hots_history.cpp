@@ -71,14 +71,10 @@ brls::View* HomeHotsHistory::create() { return new HomeHotsHistory(); }
 
 void HomeHotsHistory::onHotsHistoryList(const bilibili::HotsHistoryVideoListResult& result,
                                         const std::string& explain) {
-    brls::Threading::sync([this, result, explain]() {
-        recyclingGrid->setDataSource(new DataSourceHotsHistoryVideoList(result));
-        this->labelExplain->setText(explain);
-    });
+    recyclingGrid->setDataSource(new DataSourceHotsHistoryVideoList(result));
+    this->labelExplain->setText(explain);
 }
 
 HomeHotsHistory::~HomeHotsHistory() { brls::Logger::debug("Fragment HomeHotsHistoryActivity: delete"); }
 
-void HomeHotsHistory::onError(const std::string& error) {
-    brls::sync([this, error]() { this->recyclingGrid->setError(error); });
-}
+void HomeHotsHistory::onError(const std::string& error) { this->recyclingGrid->setError(error); }

@@ -5,8 +5,9 @@
 #pragma once
 
 #include "bilibili/result/home_hots_weekly_result.h"
+#include "presenter.h"
 
-class HomeHotsWeeklyRequest {
+class HomeHotsWeeklyRequest : public Presenter {
 public:
     virtual void onHotsWeeklyList(const bilibili::HotsWeeklyListResult& result) {}
     virtual void onHotsWeeklyVideoList(const bilibili::HotsWeeklyVideoListResult& result, const std::string& label,

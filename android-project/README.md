@@ -176,3 +176,22 @@ SSL 后端自动探测，避免不同 runner 上探测结果不一致。
   - 修复播放页「稍后再看」异步回调未绑定生命周期保护导致的关闭页面后悬空指针崩溃；
   - 修复 `ImageHelper` 使用 `downloaded_bytes` 解码越界、工作线程调用 `ptrUnlock()` / `describe()` 及退出时序问题；
   - 修复 `MPVCore` 清理/重启竞态、GLFW Wayland/X11 双端句柄传参及 `wbi.cpp` / `WebMask` / `LiveDanmaku` / `SponsorBlock` 多线程安全问题。
+
+## v1.6.6-cn：Android 体验修复、空降助手完善与全量异步安全加固
+
+- **Android 修复**：
+  - 固定 Release 签名密钥库（`android-project/app/wiliwili.jks`，支持通过 `ANDROID_KEYSTORE_BASE64` Secret 覆盖），后续版本支持直接覆盖安装升级；
+  - 在 `MPVCore` 初始化前动态调用 `av_jni_set_java_vm` 注入 `JavaVM*`，并将 Android 默认硬解方案设为 `mediacodec-copy`（默认开启硬解并启用 `hwdec-codecs=all`），降低发热与耗电；
+  - 在 `WiliwiliActivity` 中配置刘海/挖孔屏全屏延伸（`LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS` / `SHORT_EDGES`），消除横屏视频黑边。
+- **空降助手（SponsorBlock）修复**：
+  - 修复多分 P 视频共享 BV 号导致的跨分 P 误跳，请求与过滤按 `cid` 隔离；
+  - 将跳过冷却计时从视频时间改为单调时钟 `steady_clock`，回拖进度条后仍可正常自动跳过；
+  - 修复进度条彩条在 `duration` 尚未就绪时被吞掉的问题，支持设置开关即时生效与切换/关闭视频时自动清理；
+  - 正确保留并渲染 `poi`（精彩时刻）高亮节点，且不触发自动跳过。
+- **Linux & Android 通用稳定性修复**：
+  - 为剩余 13 个未受保护的 Presenter（推荐/热门/排行榜/每周必看/入站必刷/直播/番剧/影视/动态/收藏/历史/稍后再看/个人页）补齐 `ASYNC_RETAIN` / `ASYNC_RELEASE` 主线程派发，并移除 Fragment 中多余的裸 `[this]` `brls::sync`，同时修复 `MineCollectionRequest` 页码不匹配时漏掉 `UNSET_REQUEST` 的问题；
+  - 为 `DLNAActivity` 增加原子存活标记，防止退出投屏页面后异步回调访问已销毁的 `VideoView`；
+  - 修复应用内更新检查指向本仓库 `xiaoji12/wiliwili`，移除短版本号直接退出应用的异常逻辑，并改用严格语义化版本比较与原子防重入。
+- **CI 流程优化**：
+  - 关闭上游多平台 `build.yaml` 的 `push`/`pull_request` 自动触发，仅保留手动触发；
+  - `release-cn.yml`（Linux Flatpak）与 `android.yml`（Android APK）改为推送 `v*-cn` 标签时自动触发并按标签名发布产物。

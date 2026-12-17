@@ -10,8 +10,8 @@ android {
         applicationId "cn.xfangfang.wiliwili"
         minSdkVersion 26
         targetSdkVersion 34
-        versionCode 10605
-        versionName "1.6.5"
+        versionCode 10606
+        versionName "1.6.6"
         // r26 builds fine (SDL 2.28 uses ALooper_pollAll which r27 rejects);
         // 16KB page alignment is forced via -Wl,-z,max-page-size=16384
         ndkVersion "26.1.10909125"
@@ -36,7 +36,8 @@ android {
 
     signingConfigs {
         release {
-            // Generated in CI (see .github/workflows/android.yml), password is public on purpose
+            // Fixed keystore checked into the repo so upgrades preserve app data
+            // (CI optionally overrides with secrets.ANDROID_KEYSTORE_BASE64).
             storeFile file("wiliwili.jks")
             storePassword 'wiliwili'
             keyAlias 'wiliwili'

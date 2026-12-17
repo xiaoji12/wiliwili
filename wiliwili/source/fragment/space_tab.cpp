@@ -123,21 +123,7 @@ void SpaceTab::onLayout() {
 }
 
 void SpaceTab::onRecommendVideoList(const bilibili::RecommendVideoListResultWrapper& result) {
-    brls::Threading::sync([this, result]() {
-        MPVCore::instance().setUrl("https://www.w3schools.com/html/movie.mp4");
-        //        auto* datasource = dynamic_cast<DataSourceSpaceVideoList*>(
-        //            recyclingGrid->getDataSource());
-        //        if (datasource && result.requestIndex != 1) {
-        //            brls::Logger::debug("refresh home recommends: auto load {}",
-        //                                result.requestIndex);
-        //            datasource->appendData(result.item);
-        //            recyclingGrid->notifyDataChanged();
-        //        } else {
-        //            brls::Logger::verbose("refresh home recommends: first page");
-        //            recyclingGrid->setDataSource(
-        //                new DataSourceSpaceVideoList(result.item));
-        //        }
-    });
+    MPVCore::instance().setUrl("https://www.w3schools.com/html/movie.mp4");
 }
 
 brls::View* SpaceTab::create() { return new SpaceTab(); }
@@ -149,11 +135,7 @@ void SpaceTab::draw(NVGcontext* vg, float x, float y, float width, float height,
 
 SpaceTab::~SpaceTab() = default;
 
-void SpaceTab::onError(const std::string& error) {
-    brls::sync([this, error]() {
-        //        this->recyclingGrid->setError(error);
-    });
-}
+void SpaceTab::onError(const std::string& error) {}
 
 void SpaceTab::willDisappear(bool resetState) {
     Box::willDisappear(resetState);

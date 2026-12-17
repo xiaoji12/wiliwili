@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <atomic>
+#include <memory>
 #include <borealis/core/activity.hpp>
 #include <libpdr.h>
 
@@ -33,4 +35,5 @@ private:
 
     std::string ip, uuid;
     size_t port;
+    std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>>(true);
 };

@@ -2,6 +2,7 @@
 // Created by fang on 2022/11/19.
 //
 
+#include <atomic>
 #include <cstdlib>
 #include <fmt/format.h>
 #include <cpr/cpr.h>
@@ -74,31 +75,43 @@ std::string APPVersion::getPlatform() {
 std::string APPVersion::getPackageName() { return std::string{STR(BUILD_PACKAGE_NAME)}; }
 
 bool APPVersion::needUpdate(std::string latestVersion) {
-    if (latestVersion.length() < 5) brls::Application::quit();
-    if (latestVersion[0] == 'v') latestVersion = latestVersion.substr(1, latestVersion.length() - 1);
+    latestVersion = pystring::strip(latestVersion);
+    if (latestVersion.empty()) {
+        brls::Logger::error("Cannot parse empty version info");
+        return false;
+    }
+    if (latestVersion[0] == 'v' || latestVersion[0] == 'V') {
+        latestVersion = latestVersion.substr(1);
+    }
+    auto suffixPos = latestVersion.find_first_of("-+");
+    if (suffixPos != std::string::npos) {
+        latestVersion = latestVersion.substr(0, suffixPos);
+    }
     std::vector<std::string> v;
     pystring::split(latestVersion, v, ".");
     if (v.size() < 3) {
         brls::Logger::error("Cannot parse version info: {}", latestVersion);
         return false;
     }
-    if (atoi(v[0].c_str()) > major) return true;
-    if (atoi(v[1].c_str()) > minor) return true;
-    if (atoi(v[2].c_str()) > revision) return true;
-    return false;
+    int latestMajor    = atoi(v[0].c_str());
+    int latestMinor    = atoi(v[1].c_str());
+    int latestRevision = atoi(v[2].c_str());
+    if (latestMajor != major) return latestMajor > major;
+    if (latestMinor != minor) return latestMinor > minor;
+    return latestRevision > revision;
 }
 
 void APPVersion::checkUpdate(int delay, bool showUpToDateDialog) {
-    static bool checking_update = false;
-    if (checking_update) return;
-    checking_update = true;
+    static std::atomic<bool> checking_update{false};
+    bool expected = false;
+    if (!checking_update.compare_exchange_strong(expected, true)) return;
     brls::Threading::delay(delay, [showUpToDateDialog]() {
         std::string url =
             ProgramConfig::instance().getSettingItem(SettingItem::CUSTOM_UPDATE_API, APPVersion::RELEASE_API);
 
         cpr::GetCallback(
             [showUpToDateDialog](cpr::Response r) {
-                checking_update = false;
+                checking_update.store(false);
                 try {
                     if (showUpToDateDialog && r.status_code == 403) {
                         // GitHub api limited

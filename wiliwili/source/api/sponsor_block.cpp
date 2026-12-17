@@ -90,13 +90,19 @@ void SponsorBlock::measureLatency(std::function<void(const std::vector<int64_t>&
 void SponsorBlock::reset() {
     std::lock_guard<std::mutex> lock(mtx);
     currentBvid.clear();
+    currentCid = 0;
     segments.clear();
     skipped.clear();
-    lastSeekAt = -100;
+    hasSeeked = false;
     ++version;
 }
 
-void SponsorBlock::load(const std::string& bvid) {
+void SponsorBlock::notifyConfigChanged() {
+    std::lock_guard<std::mutex> lock(mtx);
+    ++version;
+}
+
+void SponsorBlock::load(const std::string& bvid, int64_t cid) {
     if (bvid.empty() || !ENABLED) {
         reset();
         return;
@@ -104,22 +110,23 @@ void SponsorBlock::load(const std::string& bvid) {
 
     {
         std::lock_guard<std::mutex> lock(mtx);
-        // 同一个视频不重复请求：切换清晰度、切分P 时都会再次触发 load
-        if (currentBvid == bvid) return;
+        // 同一个视频的同一分 P 不重复请求：切换清晰度时会再次触发 load
+        if (currentBvid == bvid && currentCid == cid) return;
 
         currentBvid = bvid;
+        currentCid  = cid;
         segments.clear();
         skipped.clear();
-        lastSeekAt = -100;
+        hasSeeked = false;
         ++version;
     }
 
     // 只发送 SHA256(bvid) 的前 4 位十六进制
     const std::string hashPrefix = sha256Hex(bvid).substr(0, 4);
-    requestSegments(hashPrefix, bvid);
+    requestSegments(hashPrefix, bvid, cid);
 }
 
-void SponsorBlock::requestSegments(const std::string& hashPrefix, const std::string& bvid) {
+void SponsorBlock::requestSegments(const std::string& hashPrefix, const std::string& bvid, int64_t cid) {
     // 使用独立的 cpr session，而不是 HTTP::createSession()：
     //   - 后者固定携带 B 站的 Referer / Origin 请求头，发往第三方域名不合适
     //   - 这里只继承用户在设置中配置的代理与 SSL 校验开关，保证网络环境一致
@@ -135,13 +142,13 @@ void SponsorBlock::requestSegments(const std::string& hashPrefix, const std::str
     session->SetVerifySsl(bilibili::HTTP::VERIFY);
 
     // cpr 内部会持有 session 的 shared_ptr，回调期间 session 不会析构
-    session->GetCallback([this, bvid](const cpr::Response& r) {
+    session->GetCallback([this, bvid, cid](const cpr::Response& r) {
         if (r.error) {
             brls::Logger::warning("SponsorBlock: request failed: {}", r.error.message);
             return;
         }
         if (r.status_code == 200) {
-            this->applySegments(r.text, bvid);
+            this->applySegments(r.text, bvid, cid);
         } else if (r.status_code == 404) {
             // 该视频还没有人提交分段，属正常情况
             brls::Logger::info("SponsorBlock: no segment for {}", bvid);
@@ -151,8 +158,10 @@ void SponsorBlock::requestSegments(const std::string& hashPrefix, const std::str
     });
 }
 
-void SponsorBlock::applySegments(const std::string& body, const std::string& bvid) {
+void SponsorBlock::applySegments(const std::string& body, const std::string& bvid, int64_t cid) {
     std::vector<SponsorSegment> found;
+    const std::string targetCid = cid > 0 ? std::to_string(cid) : std::string{};
+    const auto cats             = getCategories();
 
     try {
         // 注意：这里返回的是裸 JSON 数组，不是 B 站接口的 {code, data} 包装
@@ -175,11 +184,21 @@ void SponsorBlock::applySegments(const std::string& body, const std::string& bvi
                 // 单元素数组表示整片，跳过不处理
                 if (s["segment"].size() < 2) continue;
 
+                // 多 P 视频按 cid 过滤；若分段未标注 cid（空或 "0"）则保持兼容
+                if (!targetCid.empty() && s.contains("cid")) {
+                    std::string segCid;
+                    if (s["cid"].is_string()) {
+                        segCid = s["cid"].get<std::string>();
+                    } else if (s["cid"].is_number_integer()) {
+                        segCid = std::to_string(s["cid"].get<int64_t>());
+                    }
+                    if (!segCid.empty() && segCid != "0" && segCid != targetCid) continue;
+                }
+
                 const std::string actionType = s.value("actionType", std::string{"skip"});
                 if (actionType != "skip" && actionType != "poi") continue;
 
                 const std::string category = s.value("category", std::string{});
-                const auto cats            = getCategories();
                 if (std::find(cats.begin(), cats.end(), category) == cats.end()) continue;
 
                 SponsorSegment seg;
@@ -189,7 +208,13 @@ void SponsorBlock::applySegments(const std::string& body, const std::string& bvi
                 seg.category   = category;
                 seg.actionType = actionType;
 
-                if (seg.end <= seg.start) continue;
+                if (seg.start < 0) seg.start = 0;
+                if (actionType == "poi") {
+                    // 高能时刻（poi）允许 start == end，仅用于进度条高亮展示，不自动跳过
+                    if (seg.end < seg.start) seg.end = seg.start;
+                } else {
+                    if (seg.end <= seg.start) continue;
+                }
                 found.emplace_back(seg);
             }
         }
@@ -202,13 +227,13 @@ void SponsorBlock::applySegments(const std::string& body, const std::string& bvi
               [](const SponsorSegment& a, const SponsorSegment& b) { return a.start < b.start; });
 
     std::lock_guard<std::mutex> lock(mtx);
-    // 请求期间可能已经切换到别的视频，丢弃过期结果
-    if (currentBvid != bvid) return;
+    // 请求期间可能已经切换到别的视频或分 P，丢弃过期结果
+    if (currentBvid != bvid || currentCid != cid) return;
 
     segments = std::move(found);
     skipped.assign(segments.size(), false);
     ++version;
-    brls::Logger::info("SponsorBlock: {} segment(s) for {}", segments.size(), bvid);
+    brls::Logger::info("SponsorBlock: {} segment(s) for {} (cid={})", segments.size(), bvid, cid);
 }
 
 void SponsorBlock::onTimeUpdate(double timeSec) {
@@ -223,17 +248,21 @@ void SponsorBlock::onTimeUpdate(double timeSec) {
     {
         std::lock_guard<std::mutex> lock(mtx);
         if (segments.empty()) return;
-        if (timeSec - lastSeekAt < SEEK_COOLDOWN) return;
+        const auto now = std::chrono::steady_clock::now();
+        if (hasSeeked && std::chrono::duration<double>(now - lastSeekTime).count() < SEEK_COOLDOWN) return;
 
         for (size_t i = 0; i < segments.size(); ++i) {
             if (skipped[i]) continue;
 
             const SponsorSegment& seg = segments[i];
+            // poi（高能时刻）仅在进度条标记，不执行自动跳过
+            if (seg.actionType != "skip") continue;
             if (timeSec >= seg.start - START_TOLERANCE && timeSec < seg.end - END_MARGIN) {
-                skipped[i] = true;
-                lastSeekAt = timeSec;
-                target     = seg;
-                hit        = true;
+                skipped[i]   = true;
+                lastSeekTime = now;
+                hasSeeked    = true;
+                target       = seg;
+                hit          = true;
                 break;
             }
         }
@@ -326,10 +355,10 @@ std::string SponsorBlock::userID() {
     return id;
 }
 
-void SponsorBlock::addLocalSegment(const std::string& bvid, const SponsorSegment& seg) {
+void SponsorBlock::addLocalSegment(const std::string& bvid, int64_t cid, const SponsorSegment& seg) {
     std::lock_guard<std::mutex> lock(mtx);
-    // 提交期间可能已经切到别的视频，丢弃
-    if (currentBvid != bvid) return;
+    // 提交期间可能已经切到别的视频或分 P，丢弃
+    if (currentBvid != bvid || (cid > 0 && currentCid > 0 && currentCid != cid)) return;
 
     segments.emplace_back(seg);
     std::sort(segments.begin(), segments.end(),
@@ -391,7 +420,7 @@ void SponsorBlock::submit(const std::string& bvid, int64_t cid, double start, do
     session->SetProxies(bilibili::HTTP::PROXIES);
     session->SetVerifySsl(bilibili::HTTP::VERIFY);
 
-    session->PostCallback([this, bvid, category, actionType, localUuid, start, end,
+    session->PostCallback([this, bvid, cid, category, actionType, localUuid, start, end,
                            done](const cpr::Response& r) {
         if (r.error) {
             brls::Logger::warning("SponsorBlock: submit failed: {}", r.error.message);
@@ -422,7 +451,7 @@ void SponsorBlock::submit(const std::string& bvid, int64_t cid, double start, do
             brls::Logger::warning("SponsorBlock: submit response parse error: {}", e.what());
         }
 
-        this->addLocalSegment(bvid, seg);
+        this->addLocalSegment(bvid, cid, seg);
         brls::Logger::info("SponsorBlock: submitted [{}] {:.1f}s -> {:.1f}s for {}", category, start, end, bvid);
         done(true, SponsorSubmitError::None);
     });

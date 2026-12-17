@@ -2,9 +2,10 @@
 // Created by fang on 2022/7/28.
 //
 
+#include <borealis/core/i18n.hpp>
+#include <borealis/core/thread.hpp>
 #include "bilibili.h"
 #include "presenter/mine_history.hpp"
-#include "borealis/core/i18n.hpp"
 #include "utils/config_helper.hpp"
 
 using namespace brls::literals;
@@ -26,15 +27,22 @@ void MineHistoryRequest::requestHistoryVideoList() {
         return;
     }
     CHECK_AND_SET_REQUEST
+    ASYNC_RETAIN
     BILI::get_my_history(
         cursor,
-        [this](const bilibili::HistoryVideoResultWrapper &result) {
-            this->onHistoryList(result);
-            this->cursor = result.cursor;
-            UNSET_REQUEST
+        [ASYNC_TOKEN](const bilibili::HistoryVideoResultWrapper &result) {
+            brls::sync([ASYNC_TOKEN, result]() {
+                ASYNC_RELEASE
+                this->onHistoryList(result);
+                this->cursor = result.cursor;
+                UNSET_REQUEST
+            });
         },
-        [this](BILI_ERR) {
-            this->onError(error);
-            UNSET_REQUEST
+        [ASYNC_TOKEN](BILI_ERR) {
+            brls::sync([ASYNC_TOKEN, error]() {
+                ASYNC_RELEASE
+                this->onError(error);
+                UNSET_REQUEST
+            });
         });
 }

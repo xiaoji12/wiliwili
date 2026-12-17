@@ -2,10 +2,11 @@
 // Created by fang on 2022/7/13.
 //
 
+#include <borealis/core/i18n.hpp>
+#include <borealis/core/thread.hpp>
 #include "bilibili.h"
 #include "presenter/home_live.hpp"
 #include "bilibili/result/home_live_result.h"
-#include "borealis/core/i18n.hpp"
 
 using namespace brls::literals;
 
@@ -33,42 +34,65 @@ void HomeLiveRequest::requestData(int main, int sub, int page) {
 }
 
 void HomeLiveRequest::requestLiveList(int parent_area, int area, int page) {
+    ASYNC_RETAIN
     BILI::get_live_recommend(
         parent_area, area, page, "pc",
-        [this, page](const auto &result) {
-            UNSET_REQUEST
-            bilibili::LiveVideoListResult res = result.my_list;
-            res.insert(res.end(), result.card_list.begin(), result.card_list.end());
-            if (res.empty()) staticPage--;
-            this->onLiveList(res, page);
+        [ASYNC_TOKEN, page](const auto &result) {
+            brls::sync([ASYNC_TOKEN, page, result]() {
+                ASYNC_RELEASE
+                UNSET_REQUEST
+                bilibili::LiveVideoListResult res = result.my_list;
+                res.insert(res.end(), result.card_list.begin(), result.card_list.end());
+                if (res.empty()) staticPage--;
+                this->onLiveList(res, page);
+            });
         },
-        [this](BILI_ERR) {
-            this->onError(error);
-            staticPage--;
-            UNSET_REQUEST
+        [ASYNC_TOKEN](BILI_ERR) {
+            brls::sync([ASYNC_TOKEN, error]() {
+                ASYNC_RELEASE
+                this->onError(error);
+                staticPage--;
+                UNSET_REQUEST
+            });
         });
 }
 
 void HomeLiveRequest::requestLiveListV2(int parent_area, int area, int page) {
+    ASYNC_RETAIN
     BILI::get_live_recommend_second(
         parent_area, area, page,
-        [this, page](const auto &result) {
-            UNSET_REQUEST
-            if (result.list.empty()) staticPage--;
-            this->onLiveList(result.list, page);
+        [ASYNC_TOKEN, page](const auto &result) {
+            brls::sync([ASYNC_TOKEN, page, result]() {
+                ASYNC_RELEASE
+                UNSET_REQUEST
+                if (result.list.empty()) staticPage--;
+                this->onLiveList(result.list, page);
+            });
         },
-        [this](BILI_ERR) {
-            this->onError(error);
-            staticPage--;
-            UNSET_REQUEST
+        [ASYNC_TOKEN](BILI_ERR) {
+            brls::sync([ASYNC_TOKEN, error]() {
+                ASYNC_RELEASE
+                this->onError(error);
+                staticPage--;
+                UNSET_REQUEST
+            });
         });
 }
 
 void HomeLiveRequest::requestAreaList() {
+    ASYNC_RETAIN
     BILI::get_live_area_list(
-        [this](const auto &result) {
-            this->fullAreaList = result.list;
-            this->onAreaList(result.list);
+        [ASYNC_TOKEN](const auto &result) {
+            brls::sync([ASYNC_TOKEN, result]() {
+                ASYNC_RELEASE
+                this->fullAreaList = result.list;
+                this->onAreaList(result.list);
+            });
         },
-        [](BILI_ERR) { brls::Logger::error("area list: {}", error); });
+        [ASYNC_TOKEN](BILI_ERR) {
+            brls::Logger::error("area list: {}", error);
+            brls::sync([ASYNC_TOKEN]() {
+                ASYNC_RELEASE
+            });
+        });
 }

@@ -7,9 +7,11 @@
 #include "bilibili.h"
 #include "bilibili/result/home_result.h"
 #include <borealis/core/logger.hpp>
+#include <borealis/core/thread.hpp>
+#include "presenter.h"
 #include "utils/config_helper.hpp"
 
-class UserHome {
+class UserHome : public Presenter {
 public:
     virtual void onError() {}
     virtual void onUserInfo(const bilibili::UserResult& data) {}
@@ -25,27 +27,58 @@ public:
     }
 
     void getUserInfo() {
+        ASYNC_RETAIN
         BILI::get_my_info(
-            [this](const bilibili::UserResult& data) {
-                this->userInfo = data;
-                this->onUserInfo(this->userInfo);
+            [ASYNC_TOKEN](const bilibili::UserResult& data) {
+                brls::sync([ASYNC_TOKEN, data]() {
+                    ASYNC_RELEASE
+                    this->userInfo = data;
+                    this->onUserInfo(this->userInfo);
+                });
             },
-            [this](BILI_ERR) {
+            [ASYNC_TOKEN](BILI_ERR) {
                 brls::Logger::error("getUserInfo: {}", error);
-                this->onUserNotLogin();
+                brls::sync([ASYNC_TOKEN]() {
+                    ASYNC_RELEASE
+                    this->onUserNotLogin();
+                });
             });
     }
 
     void getUserDynamicStat(const std::string& mid) {
+        ASYNC_RETAIN
         BILI::get_user_dynamic_count(
-            mid, [this](const bilibili::UserDynamicCount& data) { this->onUserDynamicStat(data); },
-            [](BILI_ERR) { brls::Logger::error("getUserDynamicStat: {}", error); });
+            mid,
+            [ASYNC_TOKEN](const bilibili::UserDynamicCount& data) {
+                brls::sync([ASYNC_TOKEN, data]() {
+                    ASYNC_RELEASE
+                    this->onUserDynamicStat(data);
+                });
+            },
+            [ASYNC_TOKEN](BILI_ERR) {
+                brls::Logger::error("getUserDynamicStat: {}", error);
+                brls::sync([ASYNC_TOKEN]() {
+                    ASYNC_RELEASE
+                });
+            });
     }
 
     void getUserRelationStat(const std::string& mid) {
+        ASYNC_RETAIN
         BILI::get_user_relation(
-            mid, [this](const bilibili::UserRelationStat& data) { this->onUserRelationStat(data); },
-            [](BILI_ERR) { brls::Logger::error("getUserRelationStat: {}", error); });
+            mid,
+            [ASYNC_TOKEN](const bilibili::UserRelationStat& data) {
+                brls::sync([ASYNC_TOKEN, data]() {
+                    ASYNC_RELEASE
+                    this->onUserRelationStat(data);
+                });
+            },
+            [ASYNC_TOKEN](BILI_ERR) {
+                brls::Logger::error("getUserRelationStat: {}", error);
+                brls::sync([ASYNC_TOKEN]() {
+                    ASYNC_RELEASE
+                });
+            });
     }
 
 private:

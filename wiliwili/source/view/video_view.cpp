@@ -508,6 +508,7 @@ VideoView::VideoView() {
             this->real_duration = *(int*)data;
             this->setDuration(wiliwili::sec2Time(real_duration));
             this->setProgress((float)mpvCore->playback_time / (float)real_duration);
+            this->updateSponsorSegmentsOnSlider();
         } else if (event == VideoView::LAST_TIME) {
             if (*(int64_t*)data == VideoView::POSITION_DISCARD)
                 this->setLastPlayedPosition(VideoView::POSITION_DISCARD);
@@ -1136,19 +1137,22 @@ void VideoView::updateSponsorSegmentsOnSlider() {
     // 只有分段数据真正变化时才重建，避免每帧加锁与重绘
     const uint64_t version = sponsor.getVersion();
     if (version == sponsorSegmentVersion) return;
-    sponsorSegmentVersion = version;
 
     if (!wiliwili::SponsorBlock::SHOW_ON_PROGRESS_BAR) {
+        sponsorSegmentVersion = version;
         osdSlider->clearSponsorSegments();
         return;
     }
 
     const double duration = static_cast<double>(getRealDuration());
     if (duration <= 0) {
+        // 视频时长尚未就绪时不要提前推进 sponsorSegmentVersion，
+        // 待 REAL_DURATION / UPDATE_DURATION 到来后再补画分段色块。
         osdSlider->clearSponsorSegments();
         return;
     }
 
+    sponsorSegmentVersion = version;
     osdSlider->setSponsorSegments(sponsor.getSegments(), duration);
 }
 
@@ -1355,6 +1359,7 @@ void VideoView::setFullScreen(bool fs) {
                         video->registerMpvEvent();
                         video->showReplay    = showReplay;
                         video->real_duration = real_duration;
+                        video->updateSponsorSegmentsOnSlider();
                         video->setLastPlayedPosition(lastPlayedPosition);
                         video->osdSlider->setClipPoint(osdSlider->getClipPoint());
                         video->setBangumiCustomSetting(this->bangumiTitle, this->bangumiSeasonId);
@@ -1609,6 +1614,7 @@ void VideoView::registerMpvEvent() {
             case MpvEventEnum::UPDATE_DURATION:
                 this->setDuration(wiliwili::sec2Time(getRealDuration()));
                 this->setProgress((float)mpvCore->playback_time / getRealDuration());
+                this->updateSponsorSegmentsOnSlider();
                 break;
             case MpvEventEnum::UPDATE_PROGRESS:
                 // 空降助手：命中赞助分段时自动跳过
@@ -1649,7 +1655,9 @@ void VideoView::registerMpvEvent() {
             case MpvEventEnum::RESET:
                 // 重置进度条标记点
                 osdSlider->clearClipPoint();
-                real_duration = 0;
+                osdSlider->clearSponsorSegments();
+                sponsorSegmentVersion = 0;
+                real_duration         = 0;
                 // 重置视频快照数据
                 VideoSnapshotCore::instance().reset();
                 showThumbnailPreview = false;

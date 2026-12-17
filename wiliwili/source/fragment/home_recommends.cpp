@@ -127,25 +127,21 @@ void HomeRecommends::onRecommendVideoList(const bilibili::RecommendVideoListResu
         result.item.resize(std::distance(result.item.begin(), it));
     }
 
-    brls::Threading::sync([this, result]() {
-        auto* datasource = dynamic_cast<DataSourceRecommendVideoList*>(recyclingGrid->getDataSource());
-        if (datasource && result.requestIndex != 1) {
-            brls::Logger::debug("refresh home recommends: auto load {}", result.requestIndex);
-            if (!result.item.empty()) {
-                datasource->appendData(result.item);
-                recyclingGrid->notifyDataChanged();
-            }
-        } else {
-            brls::Logger::verbose("refresh home recommends: first page");
-            recyclingGrid->setDataSource(new DataSourceRecommendVideoList(result.item));
+    auto* datasource = dynamic_cast<DataSourceRecommendVideoList*>(recyclingGrid->getDataSource());
+    if (datasource && result.requestIndex != 1) {
+        brls::Logger::debug("refresh home recommends: auto load {}", result.requestIndex);
+        if (!result.item.empty()) {
+            datasource->appendData(result.item);
+            recyclingGrid->notifyDataChanged();
         }
-    });
+    } else {
+        brls::Logger::verbose("refresh home recommends: first page");
+        recyclingGrid->setDataSource(new DataSourceRecommendVideoList(result.item));
+    }
 }
 
 brls::View* HomeRecommends::create() { return new HomeRecommends(); }
 
 HomeRecommends::~HomeRecommends() = default;
 
-void HomeRecommends::onError(const std::string& error) {
-    brls::sync([this, error]() { this->recyclingGrid->setError(error); });
-}
+void HomeRecommends::onError(const std::string& error) { this->recyclingGrid->setError(error); }

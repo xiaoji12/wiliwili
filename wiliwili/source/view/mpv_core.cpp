@@ -5,9 +5,15 @@
 #include <cstdlib>
 #include <clocale>
 #include <cmath>
+#include <mutex>
 #include <pystring.h>
 #include <borealis/core/thread.hpp>
 #include <borealis/core/application.hpp>
+#ifdef __ANDROID__
+#include <dlfcn.h>
+#include <jni.h>
+#include <SDL2/SDL_system.h>
+#endif
 
 #include "utils/config_helper.hpp"
 #include "utils/number_helper.hpp"
@@ -301,7 +307,45 @@ MPVCore::MPVCore() {
     });
 }
 
+#ifdef __ANDROID__
+static void initAndroidFFmpegJavaVM() {
+    static std::once_flag onceFlag;
+    std::call_once(onceFlag, []() {
+        auto *env = static_cast<JNIEnv *>(SDL_AndroidGetJNIEnv());
+        if (!env) {
+            brls::Logger::warning("Android: SDL_AndroidGetJNIEnv returned null");
+            return;
+        }
+        JavaVM *vm = nullptr;
+        if (env->GetJavaVM(&vm) != JNI_OK || !vm) {
+            brls::Logger::warning("Android: GetJavaVM failed");
+            return;
+        }
+        using AvJniSetJavaVmFn = int (*)(void *, void *);
+        auto fn                = reinterpret_cast<AvJniSetJavaVmFn>(dlsym(RTLD_DEFAULT, "av_jni_set_java_vm"));
+        const char *libs[]     = {"libmpv.so", "libavcodec.so"};
+        for (const char *lib : libs) {
+            if (fn) break;
+            void *handle = dlopen(lib, RTLD_LAZY | RTLD_NOLOAD);
+            if (!handle) handle = dlopen(lib, RTLD_LAZY);
+            if (handle) {
+                fn = reinterpret_cast<AvJniSetJavaVmFn>(dlsym(handle, "av_jni_set_java_vm"));
+            }
+        }
+        if (fn) {
+            int ret = fn(vm, nullptr);
+            brls::Logger::info("Android: av_jni_set_java_vm -> {}", ret);
+        } else {
+            brls::Logger::warning("Android: av_jni_set_java_vm symbol not found");
+        }
+    });
+}
+#endif
+
 void MPVCore::init() {
+#ifdef __ANDROID__
+    initAndroidFFmpegJavaVM();
+#endif
     setlocale(LC_NUMERIC, "C");
     this->mpv = mpvCreate();
     if (!mpv) {
@@ -361,6 +405,9 @@ void MPVCore::init() {
     // hardware decoding
     if (HARDWARE_DEC) {
         mpvSetOptionString(mpv, "hwdec", PLAYER_HWDEC_METHOD.c_str());
+#ifdef __ANDROID__
+        mpvSetOptionString(mpv, "hwdec-codecs", "all");
+#endif
         brls::Logger::info("MPV hardware decode: {}", PLAYER_HWDEC_METHOD);
     } else {
         mpvSetOptionString(mpv, "hwdec", "no");

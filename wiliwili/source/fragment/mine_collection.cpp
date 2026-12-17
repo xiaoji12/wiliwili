@@ -135,19 +135,15 @@ void MineCollection::onCollectionList(const bilibili::CollectionListResultWrappe
     for (auto& i : result.list) {
         brls::Logger::debug("{}", i.title);
     }
-    brls::Threading::sync([this, result]() {
-        auto* datasource = dynamic_cast<DataSourceMineCollectionList*>(recyclingGrid->getDataSource());
-        if (datasource && result.index != 1) {
-            if (!result.list.empty()) {
-                datasource->appendData(result.list);
-                recyclingGrid->notifyDataChanged();
-            }
-        } else {
-            recyclingGrid->setDataSource(new DataSourceMineCollectionList(result.list, getRequestType()));
+    auto* datasource = dynamic_cast<DataSourceMineCollectionList*>(recyclingGrid->getDataSource());
+    if (datasource && result.index != 1) {
+        if (!result.list.empty()) {
+            datasource->appendData(result.list);
+            recyclingGrid->notifyDataChanged();
         }
-    });
+    } else {
+        recyclingGrid->setDataSource(new DataSourceMineCollectionList(result.list, getRequestType()));
+    }
 }
 
-void MineCollection::onError(const std::string& error) {
-    brls::sync([this, error]() { this->recyclingGrid->setError(error); });
-}
+void MineCollection::onError(const std::string& error) { this->recyclingGrid->setError(error); }

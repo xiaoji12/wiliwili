@@ -137,7 +137,7 @@ enum class SettingItem {
 };
 
 class APPVersion : public brls::Singleton<APPVersion> {
-    inline static std::string RELEASE_API = "https://api.github.com/repos/xfangfang/wiliwili/releases/latest";
+    inline static std::string RELEASE_API = "https://api.github.com/repos/xiaoji12/wiliwili/releases/latest";
 
 public:
     int major, minor, revision;

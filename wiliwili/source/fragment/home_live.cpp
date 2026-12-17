@@ -337,21 +337,17 @@ HomeLive::HomeLive() {
 }
 
 void HomeLive::onLiveList(const bilibili::LiveVideoListResult& result, int index) {
-    brls::Threading::sync([this, result, index]() {
-        auto* datasource = dynamic_cast<DataSourceLiveVideoList*>(recyclingGrid->getDataSource());
-        if (datasource && index != 1) {
-            if (result.empty()) return;
-            if (!result.empty()) {
-                datasource->appendData(result);
-                recyclingGrid->notifyDataChanged();
-            }
-        } else {
-            if (result.empty())
-                recyclingGrid->setEmpty();
-            else
-                recyclingGrid->setDataSource(new DataSourceLiveVideoList(result));
-        }
-    });
+    auto* datasource = dynamic_cast<DataSourceLiveVideoList*>(recyclingGrid->getDataSource());
+    if (datasource && index != 1) {
+        if (result.empty()) return;
+        datasource->appendData(result);
+        recyclingGrid->notifyDataChanged();
+    } else {
+        if (result.empty())
+            recyclingGrid->setEmpty();
+        else
+            recyclingGrid->setDataSource(new DataSourceLiveVideoList(result));
+    }
 }
 
 void HomeLive::onCreate() {
@@ -383,9 +379,7 @@ void HomeLive::switchChannel() {
     brls::Application::pushActivity(new brls::Activity(area));
 }
 
-void HomeLive::onError(const std::string& error) {
-    brls::sync([this, error]() { this->recyclingGrid->setError(error); });
-}
+void HomeLive::onError(const std::string& error) { this->recyclingGrid->setError(error); }
 
 HomeLive::~HomeLive() { brls::Logger::debug("Fragment HomeLiveActivity: delete"); }
 

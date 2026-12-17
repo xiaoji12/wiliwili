@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <mutex>
@@ -51,13 +52,16 @@ public:
 
     /**
      * 开始为某个视频加载分段。
-     * 在播放地址就绪时调用；同一 bvid 重复调用不会重复请求（切换清晰度会重复触发）。
+     * 在播放地址就绪时调用；同一 bvid + cid 重复调用不会重复请求（切换清晰度会重复触发）。
      * 请求是异步的，失败静默降级，不影响播放。
      */
-    void load(const std::string& bvid);
+    void load(const std::string& bvid, int64_t cid = 0);
 
     /// 清空当前视频的分段状态
     void reset();
+
+    /// 通知配置变化（如切换进度条显示开关），自增版本号使 UI 立即刷新
+    void notifyConfigChanged();
 
     /**
      * 播放进度回调，由播放器每秒调用一次。
@@ -168,13 +172,13 @@ private:
     SponsorBlock() = default;
 
     /// 发起异步请求
-    void requestSegments(const std::string& hashPrefix, const std::string& bvid);
+    void requestSegments(const std::string& hashPrefix, const std::string& bvid, int64_t cid);
 
     /// 解析响应并过滤出当前视频的分段
-    void applySegments(const std::string& body, const std::string& bvid);
+    void applySegments(const std::string& body, const std::string& bvid, int64_t cid);
 
     /// 提交成功后把新分段并入本地列表（仅在仍是同一个视频时生效）
-    void addLocalSegment(const std::string& bvid, const SponsorSegment& seg);
+    void addLocalSegment(const std::string& bvid, int64_t cid, const SponsorSegment& seg);
 
     /// 生成 36 位随机字符串，用于 userID 与本地分段 UUID
     static std::string randomId(size_t length);
@@ -182,8 +186,9 @@ private:
     std::mutex mtx;
     inline static std::mutex configMtx;
 
-    /// 当前正在播放的视频 ID
+    /// 当前正在播放的视频 ID 与分 P ID
     std::string currentBvid;
+    int64_t currentCid = 0;
 
     std::vector<SponsorSegment> segments;
 
@@ -193,8 +198,9 @@ private:
     /// 分段集合的版本号，供 UI 感知数据变化
     uint64_t version = 0;
 
-    /// 上次跳转的时间点，用于跳转冷却，避免与手动拖动进度条打架
-    double lastSeekAt = -100;
+    /// 上次跳转的真实时间点，用于跳转冷却，避免往回拖动进度条后冷却失效
+    std::chrono::steady_clock::time_point lastSeekTime{};
+    bool hasSeeked = false;
 };
 
 }  // namespace wiliwili

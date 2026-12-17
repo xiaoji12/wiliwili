@@ -6,6 +6,7 @@
 
 #include "bilibili.h"
 #include "bilibili/result/home_hots_rank.h"
+#include "presenter.h"
 
 enum class RankType {
     UGC = 0,
@@ -23,7 +24,7 @@ public:
     std::string extra;
 };
 
-class HomeHotsRankRequest {
+class HomeHotsRankRequest : public Presenter {
 public:
     virtual void onHotsRankList(const bilibili::HotsRankVideoListResult& result, const std::string& note) {}
     virtual void onHotsRankPGCList(const bilibili::HotsRankPGCVideoListResult& result, const std::string& note) {}

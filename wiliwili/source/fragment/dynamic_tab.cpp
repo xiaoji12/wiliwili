@@ -323,27 +323,24 @@ DynamicTab::~DynamicTab() { brls::Logger::debug("Fragment DynamicTabActivity: de
 brls::View* DynamicTab::create() { return new DynamicTab(); }
 
 void DynamicTab::onUpList(const bilibili::DynamicUpListResultWrapper& result) {
-    brls::Threading::sync([this, result]() {
-        auto dataSource = new DataSourceUpList(result.items);
-        upRecyclingGrid->setDataSource(dataSource);
-        dataSource->getSelectedEvent()->subscribe([this](uint64_t mid) { this->changeUser(mid); });
-    });
+    auto dataSource = new DataSourceUpList(result.items);
+    upRecyclingGrid->setDataSource(dataSource);
+    dataSource->getSelectedEvent()->subscribe([this](uint64_t mid) { this->changeUser(mid); });
 }
 
 void DynamicTab::onError(const std::string& error) {
     brls::Logger::error("DynamicTab::onError {}", error);
-    brls::sync(
-        [this, error]() { upRecyclingGrid->setDataSource(new DataSourceUpList(bilibili::DynamicUpListResult())); });
+    upRecyclingGrid->setDataSource(new DataSourceUpList(bilibili::DynamicUpListResult()));
 }
 
 void DynamicTab::onVideoError(const std::string& error) {
     brls::Logger::error("DynamicTab::onVideoError {}", error);
-    brls::sync([this, error]() { videoRecyclingGrid->setError(error); });
+    videoRecyclingGrid->setError(error);
 }
 
 void DynamicTab::onArticleError(const std::string& error) {
     brls::Logger::error("DynamicTab::onArticleError {}", error);
-    brls::sync([this, error]() { articleRecyclingGrid->setError(error); });
+    articleRecyclingGrid->setError(error);
 }
 
 void DynamicTab::onCreate() {
@@ -386,42 +383,38 @@ void DynamicTab::changeUser(uint64_t mid) {
 
 // 获取到动态视频
 void DynamicTab::onDynamicVideoList(const bilibili::DynamicVideoListResult& result, unsigned int index) {
-    brls::Threading::sync([this, result, index]() {
-        if (tabFrame->getActiveIndex() == 1) {
-            // 当前页面被隐藏
-            if(index == 1) tempVideoList = result;
-            else brls::Logger::error("video list is hidden, but got data: {}", index);
-            return;
+    if (tabFrame->getActiveIndex() == 1) {
+        // 当前页面被隐藏
+        if (index == 1) tempVideoList = result;
+        else brls::Logger::error("video list is hidden, but got data: {}", index);
+        return;
+    }
+    auto* datasource = dynamic_cast<DataSourceDynamicVideoList*>(videoRecyclingGrid->getDataSource());
+    if (datasource && index != 1) {
+        if (!result.empty()) {
+            datasource->appendData(result);
+            videoRecyclingGrid->notifyDataChanged();
         }
-        auto* datasource = dynamic_cast<DataSourceDynamicVideoList*>(videoRecyclingGrid->getDataSource());
-        if (datasource && index != 1) {
-            if (!result.empty()) {
-                datasource->appendData(result);
-                videoRecyclingGrid->notifyDataChanged();
-            }
-        } else {
-            videoRecyclingGrid->setDataSource(new DataSourceDynamicVideoList(result));
-        }
-    });
+    } else {
+        videoRecyclingGrid->setDataSource(new DataSourceDynamicVideoList(result));
+    }
 }
 
 // 获取到动态图文
 void DynamicTab::onDynamicArticleList(const bilibili::DynamicArticleListResult& result, unsigned int index) {
-    brls::Threading::sync([this, result, index]() {
-        if (tabFrame->getActiveIndex() == 0) {
-            // 当前页面被隐藏
-            if (index == 1) tempArticleList = result;
-            else brls::Logger::error("article list is hidden, but got data: {}", index);
-            return;
+    if (tabFrame->getActiveIndex() == 0) {
+        // 当前页面被隐藏
+        if (index == 1) tempArticleList = result;
+        else brls::Logger::error("article list is hidden, but got data: {}", index);
+        return;
+    }
+    auto* datasource = dynamic_cast<DataSourceDynamicArticleList*>(articleRecyclingGrid->getDataSource());
+    if (datasource && index != 1) {
+        if (!result.empty()) {
+            datasource->appendData(result);
+            articleRecyclingGrid->notifyDataChanged();
         }
-        auto* datasource = dynamic_cast<DataSourceDynamicArticleList*>(articleRecyclingGrid->getDataSource());
-        if (datasource && index != 1) {
-            if (!result.empty()) {
-                datasource->appendData(result);
-                articleRecyclingGrid->notifyDataChanged();
-            }
-        } else {
-            articleRecyclingGrid->setDataSource(new DataSourceDynamicArticleList(result));
-        }
-    });
+    } else {
+        articleRecyclingGrid->setDataSource(new DataSourceDynamicArticleList(result));
+    }
 }

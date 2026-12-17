@@ -202,12 +202,20 @@ void VideoProgressSlider::draw(NVGcontext* vg, float x, float y, float width, fl
             float p0 = static_cast<float>(seg.start / sponsorDuration);
             float p1 = static_cast<float>(seg.end / sponsorDuration);
             if (p0 < 0) p0 = 0;
+            if (p0 > 1) p0 = 1;
+            if (p1 < 0) p1 = 0;
             if (p1 > 1) p1 = 1;
-            if (p1 <= p0) continue;
 
-            const float bx = x + lineStart + paddingWidth * p0;
-            const float bw = paddingWidth * (p1 - p0);
-            if (bw < 1.0f) continue;
+            float bx, bw;
+            if (seg.actionType == "poi" || p1 <= p0) {
+                if (seg.actionType != "poi") continue;
+                bw = 6.0f;
+                bx = x + lineStart + paddingWidth * p0 - bw / 2;
+            } else {
+                bx = x + lineStart + paddingWidth * p0;
+                bw = paddingWidth * (p1 - p0);
+                if (bw < 1.0f) continue;
+            }
 
             const uint32_t c = wiliwili::SponsorBlock::colorForCategory(seg.category);
             nvgBeginPath(vg);

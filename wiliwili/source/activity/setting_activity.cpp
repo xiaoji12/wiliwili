@@ -573,6 +573,7 @@ void SettingActivity::onContentAvailable() {
                                      ProgramConfig::instance().setSettingItem(
                                          SettingItem::PLAYER_SPONSOR_PROGRESS_BAR, value);
                                      wiliwili::SponsorBlock::SHOW_ON_PROGRESS_BAR = value;
+                                     wiliwili::SponsorBlock::instance().notifyConfigChanged();
                                  });
 
     selectorSponsorCategories->init(

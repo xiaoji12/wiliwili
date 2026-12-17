@@ -58,17 +58,15 @@ HomeHotsAll::HomeHotsAll() {
 }
 
 void HomeHotsAll::onHotsAllVideoList(const bilibili::HotsAllVideoListResult& result, int index) {
-    brls::Threading::sync([this, index, result]() {
-        auto* datasource = dynamic_cast<DataSourceHotsAllVideoList*>(recyclingGrid->getDataSource());
-        if (datasource && index != 1) {
-            if (!result.empty()) {
-                datasource->appendData(result);
-                recyclingGrid->notifyDataChanged();
-            }
-        } else {
-            recyclingGrid->setDataSource(new DataSourceHotsAllVideoList(result));
+    auto* datasource = dynamic_cast<DataSourceHotsAllVideoList*>(recyclingGrid->getDataSource());
+    if (datasource && index != 1) {
+        if (!result.empty()) {
+            datasource->appendData(result);
+            recyclingGrid->notifyDataChanged();
         }
-    });
+    } else {
+        recyclingGrid->setDataSource(new DataSourceHotsAllVideoList(result));
+    }
 }
 
 void HomeHotsAll::onCreate() {
@@ -80,9 +78,7 @@ void HomeHotsAll::onCreate() {
                             });
 }
 
-void HomeHotsAll::onError(const std::string& error) {
-    brls::sync([this, error]() { this->recyclingGrid->setError(error); });
-}
+void HomeHotsAll::onError(const std::string& error) { this->recyclingGrid->setError(error); }
 
 brls::View* HomeHotsAll::create() { return new HomeHotsAll(); }
 

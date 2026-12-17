@@ -13,18 +13,16 @@ name: Build Android APK (CN)
 #      静默跳过，导致 job 成功但资产没上传。
 
 on:
-  # 改动本文件或 android-project/ 即自动重跑
+  # 推送 v*-cn 标签时自动构建 Android APK 并上传到对应 Release
   push:
-    paths:
-      - '.github/workflows/android.yml'
-      - '.ci/prepare_mpv.sh'
-      - 'android-project/**'
+    tags:
+      - 'v*-cn'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to attach the APK to, e.g. v1.6.5-cn'
+        description: 'Release tag to attach the APK to, e.g. v1.6.6-cn'
         required: false
-        default: 'v1.6.5-cn'
+        default: 'v1.6.6-cn'
       upload_release:
         description: 'Upload the APK to the GitHub Release'
         required: false
@@ -47,7 +45,11 @@ jobs:
           INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
           set -euo pipefail
-          TAG="${INPUT_TAG:-v1.6.5-cn}"
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="${INPUT_TAG:-v1.6.6-cn}"
+          fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           # One universal APK carrying armeabi-v7a + arm64-v8a + x86_64,
           # so the name only needs the tag.
@@ -125,14 +127,26 @@ jobs:
       - name: Install AAR libc++_shared.so over the NDK copy
         run: bash .ci/align_libcxx.sh
 
-      - name: Create signing keystore
+      - name: Prepare signing keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          set -euxo pipefail
-          keytool -genkeypair -v \
-            -keystore android-project/app/wiliwili.jks -storetype JKS \
-            -storepass wiliwili -keypass wiliwili \
-            -alias wiliwili -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=wiliwili-android, OU=wiliwili, O=wiliwili, L=NA, S=NA, C=CN"
+          set -euo pipefail
+          KEYSTORE="android-project/app/wiliwili.jks"
+          if [ -n "${ANDROID_KEYSTORE_BASE64}" ]; then
+            echo "Decoding signing keystore from ANDROID_KEYSTORE_BASE64 secret..."
+            printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > "${KEYSTORE}"
+          elif [ -f "${KEYSTORE}" ]; then
+            echo "Using committed signing keystore: ${KEYSTORE}"
+          else
+            echo "Keystore missing; generating fallback keystore..."
+            keytool -genkeypair -v \
+              -keystore "${KEYSTORE}" -storetype PKCS12 \
+              -storepass wiliwili -keypass wiliwili \
+              -alias wiliwili -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=wiliwili-android, OU=wiliwili, O=wiliwili, L=NA, S=NA, C=CN"
+          fi
+          keytool -list -v -keystore "${KEYSTORE}" -storepass wiliwili -alias wiliwili | grep -E 'Alias name:|Valid from:|SHA256:'
 
       - name: Build release APK
         working-directory: android-project
@@ -221,6 +235,9 @@ jobs:
             done
             echo "OK all ${abi} LOAD segments are 0x4000"
           done
+
+          echo "--- APK signature verification ---"
+          "${ANDROID_HOME}/build-tools/34.0.0/apksigner" verify --print-certs "${APK}"
 
       - name: Rename APK
         run: |

@@ -67,11 +67,10 @@ void MineLater::onCreate() {
 }
 
 void MineLater::onWatchLaterList(const bilibili::WatchLaterListWrapper& result) {
-    brls::Threading::sync(
-        [this, result]() { recyclingGrid->setDataSource(new DataSourceMineWatchLaterList(result.list)); });
+    recyclingGrid->setDataSource(new DataSourceMineWatchLaterList(result.list));
 }
 
 void MineLater::onError(const std::string& error) {
     brls::Logger::error("MineLater::onError: {}", error);
-    brls::sync([this, error]() { this->recyclingGrid->setError(error); });
+    this->recyclingGrid->setError(error);
 }

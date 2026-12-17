@@ -121,19 +121,15 @@ void HomeHotsRank::switchChannel() {
 }
 
 void HomeHotsRank::onHotsRankList(const bilibili::HotsRankVideoListResult& result, const std::string& note) {
-    brls::Threading::sync([this, result, note]() {
-        this->rank_note->setText(note);
-        recyclingGrid->estimatedRowHeight = 257.5;
-        recyclingGrid->setDataSource(new DataSourceHotsRankVideoList(result));
-    });
+    this->rank_note->setText(note);
+    recyclingGrid->estimatedRowHeight = 257.5;
+    recyclingGrid->setDataSource(new DataSourceHotsRankVideoList(result));
 }
 
 void HomeHotsRank::onHotsRankPGCList(const bilibili::HotsRankPGCVideoListResult& result, const std::string& note) {
-    brls::Threading::sync([this, result, note]() {
-        this->rank_note->setText(note);
-        recyclingGrid->estimatedRowHeight = 220;
-        recyclingGrid->setDataSource(new DataSourceHotsRankPGCVideoList(result));
-    });
+    this->rank_note->setText(note);
+    recyclingGrid->estimatedRowHeight = 220;
+    recyclingGrid->setDataSource(new DataSourceHotsRankPGCVideoList(result));
 }
 
 brls::View* HomeHotsRank::hitTest(brls::Point point) {
@@ -157,6 +153,4 @@ brls::View* HomeHotsRank::hitTest(brls::Point point) {
 
 HomeHotsRank::~HomeHotsRank() { brls::Logger::debug("Fragment HomeHotsRankActivity: delete"); }
 
-void HomeHotsRank::onError(const std::string& error) {
-    brls::sync([this, error]() { this->recyclingGrid->setError(error); });
-}
+void HomeHotsRank::onError(const std::string& error) { this->recyclingGrid->setError(error); }

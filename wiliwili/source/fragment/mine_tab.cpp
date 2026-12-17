@@ -128,16 +128,12 @@ void MineTab::onUserNotLogin() {
         },
         false, false, SOUND_CLICK);
 
-    ASYNC_RETAIN
-    brls::sync([ASYNC_TOKEN]() {
-        ASYNC_RELEASE
-        labelUserName->setText("wiliwili/mine/login/click"_i18n);
-        imageUserAvater->setImageFromRes("pictures/default_avatar.png");
-        labelSign->setText("");
-        labelCoins->setText("0");
-        labelFollower->setText("0");
-        labelFollowing->setText("0");
-    });
+    labelUserName->setText("wiliwili/mine/login/click"_i18n);
+    imageUserAvater->setImageFromRes("pictures/default_avatar.png");
+    labelSign->setText("");
+    labelCoins->setText("0");
+    labelFollower->setText("0");
+    labelFollowing->setText("0");
 }
 
 void MineTab::onUserInfo(const bilibili::UserResult& data) {
@@ -157,36 +153,24 @@ void MineTab::onUserInfo(const bilibili::UserResult& data) {
         },
         false, false, SOUND_CLICK);
 
-    ASYNC_RETAIN
-    brls::sync([ASYNC_TOKEN, data]() {
-        ASYNC_RELEASE
-        labelUserName->setText(data.name);
-        ImageHelper::with(this->imageUserAvater)->load(data.face);
-        if (data.sign.empty()) {
-            labelSign->setText("这个人很神秘，什么都没有写");
-        } else {
-            labelSign->setText(data.sign);
-        }
+    labelUserName->setText(data.name);
+    ImageHelper::with(this->imageUserAvater)->load(data.face);
+    if (data.sign.empty()) {
+        labelSign->setText("这个人很神秘，什么都没有写");
+    } else {
+        labelSign->setText(data.sign);
+    }
 
-        labelCoins->setText(fmt::format("{}", data.coins));
-    });
+    labelCoins->setText(fmt::format("{}", data.coins));
 }
 
 void MineTab::onUserDynamicStat(const bilibili::UserDynamicCount& result) {
-    ASYNC_RETAIN
-    brls::sync([ASYNC_TOKEN, result]() {
-        ASYNC_RELEASE
-        this->labelDynamic->setText(wiliwili::num2w(result.dyn_num));
-    });
+    this->labelDynamic->setText(wiliwili::num2w(result.dyn_num));
 }
 
 void MineTab::onUserRelationStat(const bilibili::UserRelationStat& result) {
-    ASYNC_RETAIN
-    brls::sync([ASYNC_TOKEN, result]() {
-        ASYNC_RELEASE
-        this->labelFollower->setText(wiliwili::num2w(result.follower));
-        this->labelFollowing->setText(wiliwili::num2w(result.following));
-    });
+    this->labelFollower->setText(wiliwili::num2w(result.follower));
+    this->labelFollowing->setText(wiliwili::num2w(result.following));
 }
 
 View* MineTab::create() { return new MineTab(); }

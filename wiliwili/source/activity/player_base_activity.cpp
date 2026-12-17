@@ -715,11 +715,13 @@ void BasePlayerActivity::onVideoPlayUrl(const bilibili::VideoUrlResult& result) 
         }
     }
 
-    // 空降助手：按当前视频 ID 拉取赞助分段（异步请求，失败静默降级，不影响播放）
+    // 空降助手：按当前视频 ID 与分 P cid 拉取赞助分段（异步请求，失败静默降级，不影响播放）
     if (!videoDetailResult.bvid.empty()) {
-        wiliwili::SponsorBlock::instance().load(videoDetailResult.bvid);
+        wiliwili::SponsorBlock::instance().load(videoDetailResult.bvid, static_cast<int64_t>(videoDetailPage.cid));
     } else if (!episodeResult.bvid.empty()) {
-        wiliwili::SponsorBlock::instance().load(episodeResult.bvid);
+        wiliwili::SponsorBlock::instance().load(episodeResult.bvid, static_cast<int64_t>(episodeResult.cid));
+    } else {
+        wiliwili::SponsorBlock::instance().reset();
     }
 
     // 设置mpv事件
@@ -775,9 +777,7 @@ void BasePlayerActivity::onCommentInfo(const bilibili::VideoCommentResultWrapper
     }
 }
 
-void BasePlayerActivity::onRequestCommentError(const std::string& error) {
-    brls::sync([this, error]() { this->recyclingGrid->setError(error); });
-}
+void BasePlayerActivity::onRequestCommentError(const std::string& error) { this->recyclingGrid->setError(error); }
 
 void BasePlayerActivity::onVideoOnlineCount(const bilibili::VideoOnlineTotal& result) {
     std::string count = result.total + "wiliwili/player/current"_i18n;
@@ -854,6 +854,8 @@ BasePlayerActivity::~BasePlayerActivity() {
     // 取消监控mpv
     MPV_E->unsubscribe(eventSubscribeID);
     APP_E->unsubscribe(customEventSubscribeID);
+    // 清空空降助手当前视频状态，避免退出后残留到下一个播放页
+    wiliwili::SponsorBlock::instance().reset();
     // 停止视频播放
     this->video->stop();
 }

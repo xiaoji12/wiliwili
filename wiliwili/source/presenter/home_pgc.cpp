@@ -2,6 +2,7 @@
 // Created by fang on 2022/7/14.
 //
 
+#include <borealis/core/thread.hpp>
 #include "presenter/home_pgc.hpp"
 #include "bilibili.h"
 #include "utils/activity_helper.hpp"
@@ -27,16 +28,23 @@ void HomeBangumiRequest::requestData(bool refresh) {
 
 void HomeBangumiRequest::requestBangumiList(int is_refresh, const std::string& cursor) {
     CHECK_AND_SET_REQUEST
+    ASYNC_RETAIN
     BILI::get_bangumi(
         is_refresh, cursor,
-        [this](const bilibili::PGCResultWrapper& result) {
-            this->next_cursor = result.next_cursor;
-            this->onBangumiList(result);
-            UNSET_REQUEST
+        [ASYNC_TOKEN](const bilibili::PGCResultWrapper& result) {
+            brls::sync([ASYNC_TOKEN, result]() {
+                ASYNC_RELEASE
+                this->next_cursor = result.next_cursor;
+                this->onBangumiList(result);
+                UNSET_REQUEST
+            });
         },
-        [this](BILI_ERR) {
-            this->onError(error);
-            UNSET_REQUEST
+        [ASYNC_TOKEN](BILI_ERR) {
+            brls::sync([ASYNC_TOKEN, error]() {
+                ASYNC_RELEASE
+                this->onError(error);
+                UNSET_REQUEST
+            });
         });
 }
 
@@ -58,16 +66,23 @@ void HomeCinemaRequest::requestData(bool refresh) {
 
 void HomeCinemaRequest::requestCinemaList(int is_refresh, const std::string& cursor) {
     CHECK_AND_SET_REQUEST
+    ASYNC_RETAIN
     BILI::get_cinema(
         is_refresh, cursor,
-        [this](const bilibili::PGCResultWrapper& result) {
-            this->next_cursor = result.next_cursor;
-            this->onCinemaList(result);
-            UNSET_REQUEST
+        [ASYNC_TOKEN](const bilibili::PGCResultWrapper& result) {
+            brls::sync([ASYNC_TOKEN, result]() {
+                ASYNC_RELEASE
+                this->next_cursor = result.next_cursor;
+                this->onCinemaList(result);
+                UNSET_REQUEST
+            });
         },
-        [this](BILI_ERR) {
-            this->onError(error);
-            UNSET_REQUEST
+        [ASYNC_TOKEN](BILI_ERR) {
+            brls::sync([ASYNC_TOKEN, error]() {
+                ASYNC_RELEASE
+                this->onError(error);
+                UNSET_REQUEST
+            });
         });
 }
 

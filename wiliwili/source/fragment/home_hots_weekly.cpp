@@ -116,13 +116,9 @@ void HomeHotsWeekly::onHotsWeeklyList(const bilibili::HotsWeeklyListResult& resu
 
 void HomeHotsWeekly::onHotsWeeklyVideoList(const bilibili::HotsWeeklyVideoListResult& result, const std::string& label,
                                            const std::string& reminder) {
-    brls::Threading::sync([this, result, label, reminder]() {
-        this->weekly_reminder->setText(reminder);
-        this->weekly_label->setText(label);
-        recyclingGrid->setDataSource(new DataSourceHotsWeeklyVideoList(result));
-    });
+    this->weekly_reminder->setText(reminder);
+    this->weekly_label->setText(label);
+    recyclingGrid->setDataSource(new DataSourceHotsWeeklyVideoList(result));
 }
 
-void HomeHotsWeekly::onError(const std::string& error) {
-    brls::sync([this, error]() { this->recyclingGrid->setError(error); });
-}
+void HomeHotsWeekly::onError(const std::string& error) { this->recyclingGrid->setError(error); }

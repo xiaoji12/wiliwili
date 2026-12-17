@@ -13,16 +13,16 @@ name: Release CN (SponsorBlock)
 #       导致 job 报成功但资产并未上传。gh CLI 会以非零退出码明确失败。
 
 on:
-  # 修改本文件即自动重跑，便于修复 CI 自身的问题
+  # 推送 v*-cn 标签时自动构建 Linux Flatpak 并上传到对应 Release
   push:
-    paths:
-      - '.github/workflows/release-cn.yml'
+    tags:
+      - 'v*-cn'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag / version, e.g. v1.6.5-cn'
+        description: 'Release tag / version, e.g. v1.6.6-cn'
         required: true
-        default: 'v1.6.5-cn'
+        default: 'v1.6.6-cn'
       upload_release:
         description: 'Create or update the GitHub Release with the built artifact'
         required: false
@@ -44,7 +44,11 @@ jobs:
         env:
           INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
-          TAG="${INPUT_TAG:-v1.6.5-cn}"
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="${INPUT_TAG:-v1.6.6-cn}"
+          fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "flatpak_name=wiliwili-Linux-${TAG}-x86_64" >> "$GITHUB_OUTPUT"
           echo "resolved tag=${TAG}"

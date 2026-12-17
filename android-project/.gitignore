@@ -7,7 +7,6 @@
 /app/build
 /app/libs
 /app/.cxx
-/app/wiliwili.jks
 /captures
 .externalNativeBuild
 .cxx

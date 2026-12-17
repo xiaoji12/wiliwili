@@ -5,6 +5,8 @@ import android.os.Bundle;
 import android.util.Base64;
 import android.util.Log;
 import android.view.KeyEvent;
+import android.view.Window;
+import android.view.WindowManager;
 
 import java.io.BufferedOutputStream;
 import java.io.File;
@@ -180,6 +182,21 @@ public class WiliwiliActivity extends SDLActivity
     protected void onCreate(Bundle savedInstanceState) {
         exportSystemCaBundle();
         super.onCreate(savedInstanceState);
+
+        // Extend rendering into display cutout / punch-hole areas so landscape
+        // fullscreen does not leave side letterbox bars on modern phones.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            Window window = getWindow();
+            if (window != null) {
+                WindowManager.LayoutParams lp = window.getAttributes();
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+                } else {
+                    lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                }
+                window.setAttributes(lp);
+            }
+        }
 
         // Receive brightness changes from borealis
         PlatformUtils.borealisHandler = new BorealisHandler();
