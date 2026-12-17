@@ -6,6 +6,7 @@
 
 #include "bilibili.h"
 #include "bilibili/result/home_result.h"
+#include "bilibili/result/mine_result.h"
 #include <borealis/core/logger.hpp>
 #include <borealis/core/thread.hpp>
 #include "presenter.h"

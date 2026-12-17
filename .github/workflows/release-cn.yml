@@ -72,6 +72,14 @@ jobs:
           BRLS_GLFW="library/borealis/library/lib/extern/glfw/"
           cmake -P ${BRLS_GLFW}/CMake/GenerateMappings.cmake ${BRLS_GLFW}/src/mappings.h.in ${BRLS_GLFW}/src/mappings.h
 
+      # Container image already bundles org.freedesktop.{Platform,Sdk}/25.08;
+      # masking prevents flatpak-builder from trying to update them across
+      # Docker overlayfs layers (which fails with EXDEV: Invalid cross-device link).
+      - name: Pin pre-installed Flatpak SDK/Platform
+        run: |
+          flatpak --system list --runtime
+          flatpak --system mask 'org.freedesktop.*'
+
       - name: Build Flatpak
         uses: flatpak/flatpak-github-actions/flatpak-builder@v6.7
         with:
